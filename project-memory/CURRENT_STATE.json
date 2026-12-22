@@ -1,21 +1,22 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-21T23:49:55.081Z",
+  "generatedAt": "2026-12-22T00:27:29.807Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "1437fffeb4cd15ae9185cc3cba249056d2962b8a",
-    "shortCommit": "1437fff",
+    "commit": "203cb4cffc03cadd476065a0d3e04ea63d2996a3",
+    "shortCommit": "203cb4c",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M src/components/Settings.tsx",
-      " M src/lib/modelHub.ts",
-      " M tests/modelHubAndTrainer.test.ts"
+      " M src/lib/autoSetup.ts",
+      " M src/lib/brain.ts",
+      " M src/lib/providers/ollama.ts",
+      " M tests/autoSetupAndReadiness.test.ts"
     ],
-    "worktreeFingerprint": "592cb388d3e717682f6815243f956f50051e611fc579ec5cde9bb7f451b838b1"
+    "worktreeFingerprint": "41d86071ce3e378d03919708ca1e8596a42465cb459ebfc6a555e0260b865f54"
   },
   "repository": {
     "status": "OK",
@@ -624,6 +625,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "203cb4c",
+      "date": "2026-12-22T00:49:55+01:00",
+      "subject": "feat(model-hub): dodaj 5 standardowych kategorii modeli z opisami (obrazy, wideo, wizja, kod, głos PL)"
+    },
+    {
       "hash": "1437fff",
       "date": "2026-12-22T00:11:26+01:00",
       "subject": "fix(chat-colab): zwiększ connectTimeoutMs do 12s i zatrzymaj cichy failover na 503 w trybie 18+"
@@ -667,11 +673,6 @@
       "hash": "42738f8",
       "date": "2026-12-21T21:43:15+01:00",
       "subject": "feat(voice,forge): daily free-quota improver (0 PLN), live problem solver & safe voice consent"
-    },
-    {
-      "hash": "3671e0e",
-      "date": "2026-12-21T16:19:27+01:00",
-      "subject": "chore(memory): sync CURRENT_STATE @ 282b30d"
     }
   ],
   "checks": {
@@ -685,7 +686,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 1437fff — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 203cb4c — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -698,7 +699,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 1437fff — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 203cb4c — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -712,7 +713,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 1437fff — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 203cb4c — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -725,7 +726,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 1437fff — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 203cb4c — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1081,5 +1082,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "36b7770773627a5da7121d80de7ab75afa61446fb9b002e65c153d4f7f3f7fa2"
+  "integrity": "7fd780c55dc14320f3d30609268fb8efdb65448dd0f37f45474a52e73fcaa132"
 }

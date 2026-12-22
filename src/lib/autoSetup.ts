@@ -19,6 +19,7 @@ import { store } from "./store";
 import { askJarvis, hasUsableBrain, testProvider } from "./brain";
 import { isTavilyKey, primaryKey } from "./keys";
 import { detectProvider, hasModalEndpoint, PROVIDERS } from "./providers/registry";
+import { clearOllamaEmpty, markOllamaEmpty } from "./providers/ollama";
 import { isFreeProvider } from "./freeMode";
 import { resetHealth } from "./autocore/health";
 import { activeVoiceLabel, resolveVoiceMode, usesRecordedStt, isSpeechSupported } from "./voice";
@@ -786,31 +787,51 @@ export async function runAutonomousZeroFrictionSetup(opts: {
     if (clip.ok) actions.push(`🚀 ${clip.message}`);
   }
 
-  // 2) Na Ubuntu / Desktop / localhost: wykryj i (na Electronie) uruchom lokalną Ollamę jeśli brak
-  if (!store.settings.ollamaUrl?.trim() && (isDesktop() || isLocalhostPage())) {
+  // 2) Na Ubuntu / Desktop / localhost: wykryj lokalną Ollamę — ale NIGDY nie podpinaj pustej Ollamy (0 modeli),
+  // a jeśli była wcześniej zapisana pusta Ollama obok działającej chmury, odłącz ją automatycznie!
+  if (store.settings.ollamaUrl?.trim() && !store.settings.onDeviceOnly && store.settings.provider !== "ollama" && (hasAnyCloudKey() || Boolean(store.settings.zeroKeyCloudEnabled))) {
+    try {
+      const existingDet = await detectOllama(store.settings.ollamaUrl);
+      if (existingDet.ok && existingDet.models.length === 0) {
+        markOllamaEmpty(existingDet.url);
+        store.setSettings({ ollamaUrl: "", localFirstSimple: false });
+        actions.push("🦙 Lokalna Ollama ma 0 pobranych modeli — odłączono pustą Ollamę i włączono bezpośrednią chmurę");
+      } else if (existingDet.ok && existingDet.models.length > 0) {
+        clearOllamaEmpty(existingDet.url);
+      }
+    } catch {
+      /* opcjonalne */
+    }
+  } else if (!store.settings.ollamaUrl?.trim() && (isDesktop() || isLocalhostPage())) {
     try {
       if (bridge?.ensureLocalOllama) {
         const res = await bridge.ensureLocalOllama("http://127.0.0.1:11434");
         if (res.ok) {
           const det = await detectOllama("http://127.0.0.1:11434");
-          if (det.ok) {
+          if (det.ok && det.models.length > 0) {
+            clearOllamaEmpty(det.url);
             const best = pickLocalModel(det.models);
             store.setSettings({
               ollamaUrl: det.url,
               ...(best ? { ollamaModelSimple: best, ollamaModelComplex: best } : {}),
             });
             actions.push(`🦙 Wykryto lokalną Ollamę (${det.models.length} modeli${best ? `, wybrano ${best}` : ""})`);
+          } else if (det.ok) {
+            markOllamaEmpty(det.url);
           }
         }
       } else {
         const det = await detectOllama("http://127.0.0.1:11434");
-        if (det.ok) {
+        if (det.ok && det.models.length > 0) {
+          clearOllamaEmpty(det.url);
           const best = pickLocalModel(det.models);
           store.setSettings({
             ollamaUrl: det.url,
             ...(best ? { ollamaModelSimple: best, ollamaModelComplex: best } : {}),
           });
           actions.push(`🦙 Wykryto lokalną Ollamę (${det.models.length} modeli${best ? `, wybrano ${best}` : ""})`);
+        } else if (det.ok) {
+          markOllamaEmpty(det.url);
         }
       }
     } catch {
@@ -978,16 +999,29 @@ export async function runSilentBootAutoHeal(): Promise<void> {
       }
     }
 
-    // 4) Wyłącznie na natywnym Desktopie (Electron Ubuntu/Windows) — ciche autowykrywanie lokalnej Ollamy,
-    // bez strzelania po 127.0.0.1 na zdalnych stronach HTTPS (zero błędów CORS/mixed-content).
-    if (isDesktop() && !store.settings.ollamaUrl?.trim()) {
-      const det = await detectOllama("http://127.0.0.1:11434").catch(() => null);
-      if (det?.ok) {
-        const best = pickLocalModel(det.models);
-        store.setSettings({
-          ollamaUrl: det.url,
-          ...(best ? { ollamaModelSimple: best, ollamaModelComplex: best } : {}),
-        });
+    // 4) Wyłącznie na natywnym Desktopie (Electron Ubuntu/Windows) — ciche autowykrywanie lokalnej Ollamy
+    // (wyłącznie gdy ma realnie pobrane modele!) oraz czyszczenie wcześniej podpiętej pustej Ollamy.
+    if (isDesktop()) {
+      if (store.settings.ollamaUrl?.trim() && !store.settings.onDeviceOnly && store.settings.provider !== "ollama" && (hasAnyCloudKey() || Boolean(store.settings.zeroKeyCloudEnabled))) {
+        const det = await detectOllama(store.settings.ollamaUrl).catch(() => null);
+        if (det?.ok && det.models.length === 0) {
+          markOllamaEmpty(det.url);
+          store.setSettings({ ollamaUrl: "", localFirstSimple: false });
+        } else if (det?.ok && det.models.length > 0) {
+          clearOllamaEmpty(det.url);
+        }
+      } else if (!store.settings.ollamaUrl?.trim()) {
+        const det = await detectOllama("http://127.0.0.1:11434").catch(() => null);
+        if (det?.ok && det.models.length > 0) {
+          clearOllamaEmpty(det.url);
+          const best = pickLocalModel(det.models);
+          store.setSettings({
+            ollamaUrl: det.url,
+            ...(best ? { ollamaModelSimple: best, ollamaModelComplex: best } : {}),
+          });
+        } else if (det?.ok) {
+          markOllamaEmpty(det.url);
+        }
       }
     }
   } catch {

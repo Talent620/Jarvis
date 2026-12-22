@@ -9,6 +9,7 @@ import { runPlan, makeDefaultExecTool, type RunResult } from "./agentRun";
 import type { AgentPlan } from "./agentPlanner";
 import { selectToolsForColabGpu, selectToolsForIntent, selectToolsForLocalWindow } from "./toolSelector";
 import { PROVIDERS, PROVIDER_LIST, autoPick, isUncensored, hasModalEndpoint, pickUncensoredModelForProvider } from "./providers/registry";
+import { isOllamaConfirmedEmpty } from "./providers/ollama";
 import { prepareMemoryContext, memoryBlock, rememberFact, ensureIndexed, rankJournal, setActiveMemoryScopeId, clearMemoryScope } from "./memory";
 import { memoryContextBlock, addMemory, resolveNamespace, memoryServiceAvailable } from "./memoryService";
 import { COGNITIVE_CORE, REASONING_SYSTEM } from "./cognition";
@@ -460,7 +461,11 @@ export function routeOrder(
   if (s.webllmEnabled && webllmSupported() && !hasImage) {
     localTail.push({ provider: "webllm", model: s.webllmModel?.trim() || TASK_MODELS.webllm.simple });
   }
-  if (s.ollamaUrl?.trim()) {
+  const allowOllamaAuto = Boolean(
+    s.ollamaUrl?.trim() &&
+      (s.onDeviceOnly || s.provider === "ollama" || !isOllamaConfirmedEmpty(s.ollamaUrl)),
+  );
+  if (allowOllamaAuto) {
     const ollamaModel = pickOllamaModel(cls.kind);
     if (!hasImage || providerSupportsVision("ollama", ollamaModel)) {
       localTail.push({ provider: "ollama", model: ollamaModel });
@@ -476,8 +481,8 @@ export function routeOrder(
   // przez classifyTask (kind), nie tylko isComplex. complex/vision dalej domyślnie chmura.
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
   const localHead: { provider: ProviderId; model: string }[] = [];
-  if (offline || (s.localFirstSimple && !!s.ollamaUrl?.trim() && cls.kind === "simple")) {
-    if (s.ollamaUrl?.trim()) {
+  if (offline || (s.localFirstSimple && allowOllamaAuto && cls.kind === "simple")) {
+    if (allowOllamaAuto) {
       const om = pickOllamaModel(cls.kind);
       if (!hasImage || providerSupportsVision("ollama", om)) localHead.push({ provider: "ollama", model: om });
     } else if (s.webllmEnabled && webllmSupported() && !hasImage) {
@@ -1124,6 +1129,7 @@ async function askModelReply(params: {
     throw new Error(bf.blocked[0]?.reason || "Żaden dostawca AI nie ma wpisanego klucza — ⚙ → AI (Szybki start).");
   }
   let lastErr: unknown;
+  let lastCloudErr: unknown;
   const recordedToolTurns: CompletedToolTurnEntry[] = [];
   for (let i = 0; i < order.length; i++) {
     const { provider, model } = order[i];
@@ -1174,6 +1180,7 @@ async function askModelReply(params: {
       } catch (e) {
         providerErr = e;
         lastErr = e;
+        if (!isKeyless(provider)) lastCloudErr = e;
         const c = reportFailure(provider, useModel, apiKey, e);
         checkRollback(taskCls, providerCounters(provider));
         const msg = e instanceof Error ? e.message : String(e);
@@ -1188,7 +1195,11 @@ async function askModelReply(params: {
     if (i < order.length - 1 && (shouldFallback(msg) || isNetworkError(msg))) continue;
     throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
   }
-  throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
+  const finalErr =
+    lastCloudErr && lastErr instanceof Error && /\[UNAVAILABLE\]\s*Model Ollamy/i.test(lastErr.message)
+      ? lastCloudErr
+      : lastErr;
+  throw new Error(formatErrorWithSolution(humanize(finalErr instanceof Error ? finalErr.message : String(finalErr))));
 }
 
 /** Zwraca sam tekst odpowiedzi (kompatybilne z dotychczasowym API askModel). */
@@ -1548,6 +1559,7 @@ async function askJarvisUnguarded(
     (p) => isKeyless(p) || orderedKeys(p).length > 0,
   );
   let lastErr: unknown;
+  let lastCloudErr: unknown;
   const recordedToolTurns: CompletedToolTurnEntry[] = [];
   // Brama Pewności (Zadanie 8): jeśli refleks lokalny był niepewny i eskalujemy, trzymamy
   // jego odpowiedź jako deskę ratunku — gdyby Kora też padła, nie gubimy lokalnej odpowiedzi.
@@ -1774,7 +1786,7 @@ async function askJarvisUnguarded(
             model,
             onToken: onTok,
             signal: attemptCtrl.signal,
-            connectTimeoutMs: isColabAttempt || isModalServerlessAttempt ? 12_000 : provider === "ollama" ? 1500 : 3000,
+            connectTimeoutMs: isColabAttempt || isModalServerlessAttempt ? 12_000 : provider === "ollama" ? 1500 : opts?.voiceMode ? 6_000 : 12_000,
             fastFailover: hasFailover && !(store.settings.unfilteredLocal && isUncensored(model)),
             ...(recordedToolTurns.length > 0 ? { seedToolTurns: [...recordedToolTurns] } : {}),
             onToolTurnRecorded: (entry) => {
@@ -2078,6 +2090,7 @@ async function askJarvisUnguarded(
         if (opts?.signal?.aborted) throw e;
         providerErr = e;
         lastErr = e;
+        if (!isKeyless(provider)) lastCloudErr = e;
         const msg = e instanceof Error ? e.message : String(e);
         const safeMsg = sanitizeFailReason(humanize(msg) || msg);
         const isColabEp = provider === "modal" && isColabModalEndpoint(store.settings.modalUrl);
@@ -2191,6 +2204,10 @@ async function askJarvisUnguarded(
     }
     // Eskalacja Bramy Pewności zawiodła (Kora padła) — oddaj lokalną odpowiedź zamiast błędu.
     if (escalateFallback) return escalateFallback;
+    if (provider === "ollama" && lastCloudErr && /\[UNAVAILABLE\]\s*Model Ollamy/i.test(msg)) {
+      const cMsg = lastCloudErr instanceof Error ? lastCloudErr.message : String(lastCloudErr);
+      throw new Error(formatErrorWithSolution(humanize(cMsg)));
+    }
     throw new Error(formatErrorWithSolution(humanize(msg), { provider }));
   }
   // Wszyscy dostawcy wyczerpani — jeśli mieliśmy lokalną odpowiedź z eskalacji, oddaj ją.
@@ -2260,7 +2277,11 @@ async function askJarvisUnguarded(
       }
     }
   }
-  throw new Error(formatErrorWithSolution(humanize(lastErr instanceof Error ? lastErr.message : String(lastErr))));
+  const finalErr =
+    lastCloudErr && lastErr instanceof Error && /\[UNAVAILABLE\]\s*Model Ollamy/i.test(lastErr.message)
+      ? lastCloudErr
+      : lastErr;
+  throw new Error(formatErrorWithSolution(humanize(finalErr instanceof Error ? finalErr.message : String(finalErr))));
     } finally {
       clearMemoryScope(turnScope.turnId);
     }

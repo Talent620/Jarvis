@@ -11,6 +11,7 @@ import {
 } from "../src/lib/autoSetup";
 import { probeAllConfiguredModelsLive } from "../src/lib/liveModelStatus";
 import { diagnoseError, executeRemedyAction } from "../src/lib/errorDoctor";
+import { clearOllamaEmpty, isOllamaConfirmedEmpty, markOllamaEmpty } from "../src/lib/providers/ollama";
 import type { Settings } from "../src/types";
 
 describe("Autonomous Zero-Friction Setup, Readiness Inspector & ErrorDoctor 1-Click Remedies", () => {
@@ -345,5 +346,73 @@ describe("Autonomous Zero-Friction Setup, Readiness Inspector & ErrorDoctor 1-Cl
     expect(res.brokenCount).toBe(1);
     expect(store.settings.provider).toBe("groq");
     expect(res.summary).toMatch(/Groq/i);
+  });
+
+  it("odłącza pustą Ollamę (0 modeli) i wyłącza localFirstSimple przy działającej chmurze", async () => {
+    const emptyUrl = "http://127.0.0.1:11434";
+    clearOllamaEmpty(emptyUrl);
+    store.setSettings({
+      provider: "auto",
+      model: "auto",
+      ollamaUrl: emptyUrl,
+      localFirstSimple: true,
+      onDeviceOnly: false,
+      keys: {
+        ...store.settings.keys,
+        nvidia: "nvapi-demo-working-key-000000000000",
+      },
+    });
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("11434/api/tags")) {
+        return new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const res = await runAutonomousZeroFrictionSetup({ tryClipboardColab: false });
+    expect(store.settings.ollamaUrl).toBe("");
+    expect(store.settings.localFirstSimple).toBe(false);
+    expect(isOllamaConfirmedEmpty(emptyUrl)).toBe(true);
+    expect(res.actions.some((a) => /0 pobranych modeli/i.test(a))).toBe(true);
+
+    clearOllamaEmpty(emptyUrl);
+    expect(isOllamaConfirmedEmpty(emptyUrl)).toBe(false);
+    markOllamaEmpty(emptyUrl, 60_000);
+    expect(isOllamaConfirmedEmpty(emptyUrl)).toBe(true);
+    clearOllamaEmpty(emptyUrl);
+  });
+
+  it("nie podłącza automatycznie pustej Ollamy (0 modeli), gdy ollamaUrl jest puste", async () => {
+    const emptyUrl = "http://127.0.0.1:11434";
+    clearOllamaEmpty(emptyUrl);
+    store.setSettings({
+      provider: "auto",
+      model: "auto",
+      ollamaUrl: "",
+      localFirstSimple: false,
+      onDeviceOnly: false,
+      keys: {
+        ...store.settings.keys,
+        nvidia: "nvapi-demo-working-key-000000000000",
+      },
+    });
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("11434/api/tags")) {
+        return new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    await runAutonomousZeroFrictionSetup({ tryClipboardColab: false });
+    expect(store.settings.ollamaUrl).toBe("");
+    clearOllamaEmpty(emptyUrl);
   });
 });

@@ -43,6 +43,37 @@ export function fitOllamaHistory(
   return out;
 }
 
+const emptyOllamaUntil = new Map<string, number>();
+
+function normOllamaKey(base: string): string {
+  return String(base || "").trim().replace(/\/+$/, "").toLowerCase();
+}
+
+/** Oznacza serwer Ollamy jako tymczasowo pusty (0 zainstalowanych modeli), żeby router nie blokował odpowiedzi. */
+export function markOllamaEmpty(base: string, ttlMs = 120_000): void {
+  const k = normOllamaKey(base);
+  if (!k) return;
+  emptyOllamaUntil.set(k, Date.now() + Math.max(10_000, ttlMs));
+}
+
+export function clearOllamaEmpty(base: string): void {
+  const k = normOllamaKey(base);
+  if (!k) return;
+  emptyOllamaUntil.delete(k);
+}
+
+export function isOllamaConfirmedEmpty(base?: string): boolean {
+  const k = normOllamaKey(base || "");
+  if (!k) return false;
+  const until = emptyOllamaUntil.get(k);
+  if (!until) return false;
+  if (Date.now() > until) {
+    emptyOllamaUntil.delete(k);
+    return false;
+  }
+  return true;
+}
+
 const OLLAMA_EMBED_RE = /(?:^|[-_/:])(embed|embedding|minilm|bge-|e5-|nomic-embed|mxbai-embed)/i;
 
 function pickPreferredOllamaModel(candidates: string[], requestedModel: string): string | null {
@@ -91,6 +122,11 @@ async function resolveInstalledOllamaModel(
   } catch { /* ignore */ }
 
   const installed = Array.from(new Set([...running, ...tagged]));
+  if (installed.length === 0) {
+    markOllamaEmpty(base);
+  } else {
+    clearOllamaEmpty(base);
+  }
   const runningPick = pickPreferredOllamaModel(running, requestedModel);
   const fallbackModel = runningPick || pickPreferredOllamaModel(installed, requestedModel);
   return { fallbackModel, installed };
