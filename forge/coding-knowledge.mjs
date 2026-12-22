@@ -51,6 +51,13 @@ export const SYSTEM_DIAGNOSTICS_PLAYBOOK = [
   "- Sieć: 'ip a' pokaże interfejsy sieciowe, 'ss -tulpn' wyświetli otwarte porty.",
 ].join("\n");
 
+export const JARVIS_SHORTCUTS_PLAYBOOK = [
+  "Skróty klawiszowe JARVIS:",
+  "- Ctrl+K: Otwiera listę poleceń i wyszukiwarkę kontekstu.",
+  "- Ctrl+Shift+P: Otwiera paletę poleceń (Command Palette).",
+  "- Ctrl+Shift+L: Otwiera/zamyka panel logów oraz konsolę deweloperską.",
+].join("\n");
+
 /**
  * Zwraca skondensowany blok wiedzy inżynierskiej dopasowany do roli agenta Forge.
  */

@@ -3,6 +3,7 @@ import {
   ARCHITECT_SWE_PLAYBOOK,
   DEVELOPER_SWE_PLAYBOOK,
   SYSTEM_DIAGNOSTICS_PLAYBOOK,
+  JARVIS_SHORTCUTS_PLAYBOOK,
   getSwePlaybookForRole,
 } from "../forge/coding-knowledge.mjs";
 
@@ -52,5 +53,12 @@ describe("Inżynierska baza wiedzy offline (0 tokenów)", () => {
     expect(developerBlock).not.toEqual(debuggerBlock);
     expect(debuggerBlock).not.toEqual(reviewerBlock);
     expect(reviewerBlock).not.toEqual(cliBlock);
+  });
+
+  it("zawiera spójny opis skrótów klawiszowych JARVIS (Ctrl+K, Ctrl+Shift+P, Ctrl+Shift+L)", () => {
+    expect(typeof JARVIS_SHORTCUTS_PLAYBOOK).toBe("string");
+    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+K");
+    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+P");
+    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+L");
   });
 });
