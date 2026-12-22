@@ -3591,6 +3591,10 @@ if (!gotLock) {
       setTimeout(() => {
         try { getDownloadsGuardian().start(); } catch { /* ignore */ }
       }, 4500);
+      // Autonomiczna kolejka JARVIS Forge 24/7 (0,00 PLN) — cichy start lokalnego demona :3220 po 6 s.
+      setTimeout(() => {
+        try { void localForge().ensure("http://127.0.0.1:3220").catch(() => {}); } catch { /* ignore */ }
+      }, 6000);
     } catch {
       /* skrót zajęty przez inny program — trudno */
     }

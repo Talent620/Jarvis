@@ -1,31 +1,19 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-22T01:30:40.448Z",
+  "generatedAt": "2026-12-22T01:33:51.906Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "2ad76fe28358816185d12e876996558fe772592c",
-    "shortCommit": "2ad76fe",
+    "commit": "d902752348eab64d995147c2972463e8cfa3f0ea",
+    "shortCommit": "d902752",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M forge/background-daemon.mjs",
-      " M forge/daily-free-improver.mjs",
-      " M forge/providers.mjs",
-      " M forge/server.mjs",
-      " M src/App.tsx",
-      " M src/components/ForgeWorkspace.tsx",
-      " M src/components/forge/ForgeEvolutionCenter.tsx",
-      " M src/lib/forgeClient.ts",
-      " M src/lib/localToolCommands.ts",
-      " M src/lib/permissions.ts",
-      " M src/lib/tools.ts",
-      "?? forge/nonstop-autonomous-queue.mjs",
-      "?? tests/forgeNonstopQueueAndSelfHeal.test.ts"
+      " M electron/main.cjs"
     ],
-    "worktreeFingerprint": "32a92203b6d1b3579f8f9527e91b5f785e7069f242d180842b9c97da14ecf37a"
+    "worktreeFingerprint": "e23addfc0cc1d8af1429196e8a3ce40f2c286158a9ddd6649de0ef8713fbf231"
   },
   "repository": {
     "status": "OK",
@@ -47,7 +35,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 520
+      "files": 521
     },
     {
       "dir": "src/lib",
@@ -95,7 +83,7 @@
     },
     {
       "dir": "forge",
-      "files": 19
+      "files": 20
     },
     {
       "dir": "ios",
@@ -635,6 +623,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "d902752",
+      "date": "2026-12-22T02:30:40+01:00",
+      "subject": "feat(forge): samonaprawiająca się pula free, kolejka 120 zadań 24/7 i wyłącznik 1-klik"
+    },
+    {
       "hash": "2ad76fe",
       "date": "2026-12-22T01:44:40+01:00",
       "subject": "feat(defaults): ustaw najlepszy polski głos MarekNeural/Piper i tryb 0 zł jako domyślne"
@@ -678,11 +671,6 @@
       "hash": "bb6498b",
       "date": "2026-12-21T22:35:10+01:00",
       "subject": "feat(free,incognito): 1-click uncensored free mode, free model picker & zero-memory incognito"
-    },
-    {
-      "hash": "66009ac",
-      "date": "2026-12-21T22:19:32+01:00",
-      "subject": "chore(memory): sync CURRENT_STATE @ 29da07c"
     }
   ],
   "checks": {
@@ -696,7 +684,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 2ad76fe — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to d902752 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -709,7 +697,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 2ad76fe — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to d902752 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -723,7 +711,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 2ad76fe — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to d902752 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -736,7 +724,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 2ad76fe — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to d902752 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1092,5 +1080,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "2801bee7b139b5c356defd429cea1702f2c2181442f5b8a0d7563d7bc1eaec2e"
+  "integrity": "b6a183f1c3d0301fd657f9af0a8167946dac4572cbff2a530c674b5e19faa70a"
 }
