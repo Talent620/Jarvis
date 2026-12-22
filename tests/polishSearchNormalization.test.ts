@@ -70,4 +70,25 @@ describe("Normalizacja języka polskiego i zapytań wyszukiwania FTS5", () => {
     const folded = foldPolish(cleaned);
     expect(folded).toBe("zolta ges lodz");
   });
+
+  it("bezpiecznie obsługuje puste, jednoliterowe i same znaki specjalne zapytania", () => {
+    // Puste lub białe znaki
+    expect(foldPolish("")).toBe("");
+    expect(foldPolish("   ")).toBe("");
+    expect(sanitizeSearchPhrase("")).toBe("");
+    expect(sanitizeSearchPhrase("   ")).toBe("");
+
+    // Same znaki specjalne FTS5
+    expect(sanitizeSearchPhrase('""')).toBe("");
+    expect(sanitizeSearchPhrase("()")).toBe("");
+    expect(sanitizeSearchPhrase("*")).toBe("");
+    expect(sanitizeSearchPhrase("^")).toBe("");
+
+    // Jednoliterowe zapytania
+    expect(foldPolish("a")).toBe("a");
+    expect(foldPolish("A")).toBe("a");
+    expect(foldPolish("ą")).toBe("a");
+    expect(sanitizeSearchPhrase("a")).toBe("a");
+    expect(sanitizeSearchPhrase("A")).toBe("A");
+  });
 });
