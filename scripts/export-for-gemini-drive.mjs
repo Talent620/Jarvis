@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SPLIT_LIMIT_BYTES = 12 * 1024 * 1024;
-const EXPORT_DATE = "2026-12-21";
+const EXPORT_DATE = new Date().toISOString().slice(0, 10);
 const ZIP_NAME = `JARVIS_7_FULL_CLEAN_SOURCE_${EXPORT_DATE}.zip`;
 
 function argVal(flag, fallback) {
@@ -593,7 +593,7 @@ for (const entry of zipList.split(/\r?\n/)) {
   if (
     (/^\.env/i.test(base) && base !== ".env.example") ||
     /\.(jvs|jvault|keystore|jks|pem|key|p12|pfx|kdbx|sqlite|sqlite3|db|apk|aab|jar)$/i.test(base) ||
-    /(^|\/)(\.git|node_modules|dist|dist-studio|\.gradle|build)\//.test(e) ||
+    /(^|\/)(\.git|node_modules|dist|dist-studio|\.gradle|build|\.jarvis-forge|\.jarvis-live)\//.test(e) ||
     e.startsWith("android/app/src/main/assets/public/")
   ) {
     throw new Error(`BLOKADA ANTY-WYCIEKOWA ZIP: Niedozwolony wpis w archiwum: ${e}`);
