@@ -1571,6 +1571,30 @@ export default function App() {
           out = act === "run"
             ? "🆓 Uruchamiam cykl darmowych modeli (0,00 PLN)…"
             : "🆓 Sprawdzam status codziennych darmowych limitów…";
+        } else if (uiAct.type === "nonstop_queue") {
+          const act = uiAct.action;
+          void import("./lib/forgeClient").then(async ({ fetchNonstopQueueStatus, updateNonstopQueueConfig }) => {
+            if (act === "enable" || act === "disable") {
+              const st = await updateNonstopQueueConfig({ enabled: act === "enable" });
+              const msg = st.ok
+                ? (act === "enable"
+                    ? `🟢 **Autonomiczna praca 24/7 (0,00 PLN): WŁĄCZONA** — w kolejce ${st.counts?.pending ?? 0}/${st.counts?.total ?? 120} zadań.`
+                    : "⏸ **Autonomiczna praca 24/7: WYŁĄCZONA** — wszystkie darmowe limity są teraz wolne dla innych projektów.")
+                : `⚠ Serwer Forge (:3220) nie odpowiada: ${st.error || "offline"}.`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            } else {
+              const st = await fetchNonstopQueueStatus();
+              const msg = st.ok
+                ? `🔁 **Kolejka 24/7 (0,00 PLN, Epoka #${st.epoch ?? 1}):** ${st.config?.enabled ? "WŁĄCZONA" : "WYŁĄCZONA"} · ukończono **${st.counts?.completed ?? 0}/${st.counts?.total ?? 120}** · stan: **${st.queueState}**.`
+                : `⚠ Serwer Forge (:3220) nie odpowiada: ${st.error || "offline"}.`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }
+          }).catch(() => {});
+          out = act === "disable"
+            ? "⏸ Wstrzymuję autonomiczną pracę 24/7…"
+            : act === "enable"
+              ? "🟢 Włączam autonomiczną pracę 24/7…"
+              : "🔁 Sprawdzam status kolejki 24/7…";
         } else if (uiAct.type === "voice_autonomy") {
           const enable = Boolean(uiAct.unrestricted);
           if (enable) {

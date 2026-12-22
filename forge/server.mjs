@@ -30,9 +30,11 @@ import { createBackgroundForgeDaemon } from "./background-daemon.mjs";
 import { FORGE_MODEL_CATALOG, routeForgeModelByComplexity } from "./model-catalog-router.mjs";
 import {
   getDailyImproverStatus,
+  parseNvidiaKeyPool,
   runDailyFreeImprovementCycle,
   updateDailyImproverConfig,
 } from "./daily-free-improver.mjs";
+import { createNonstopAutonomousQueue } from "./nonstop-autonomous-queue.mjs";
 import { verifyModalPromoStatus } from "./budget.mjs";
 import { createForgeStore, executeCompetitiveForgeRun, executeForgeRun, rollbackForgeRun } from "./engine.mjs";
 import {
@@ -146,8 +148,8 @@ function loadDefaultJarvisEnvKeys() {
       }
       if (v) parsed[k] = v;
     }
-    const nv = parsed.NVIDIA_API_KEYS || parsed.NVIDIA_API_KEY || parsed.NVIDIA_NIM_API_KEY;
-    if (nv) out.nvidia = nv;
+    const nvKeys = parseNvidiaKeyPool(parsed);
+    if (nvKeys.length > 0) out.nvidia = nvKeys.join(",");
     if (parsed.COHERE_API_KEY) out.cohere = parsed.COHERE_API_KEY;
     if (parsed.CEREBRAS_API_KEY) out.cerebras = parsed.CEREBRAS_API_KEY;
     if (parsed.MISTRAL_API_KEY) out.mistral = parsed.MISTRAL_API_KEY;
@@ -185,13 +187,60 @@ export function createForgeServer({
     runtimeKeys: serverRuntimeKeys,
     memory: createExperienceMemory(rootDefault),
   });
+  const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
+  const sseClients = new Set(); // { res, runId, keepAlive }
+  const freeMeshRunner = async ({ goal, worktreePath, timeoutMs = 180_000, onEvent = null }) => {
+    try {
+      const resRun = await executeForgeRun({
+        goal,
+        repoRoot: worktreePath,
+        providerPool: pool,
+        costPolicy: "zero_cost",
+        useWorktree: false,
+        adaptive: true,
+        leanSimple: true,
+        maxIterations: 8,
+        maxRepairCycles: 2,
+        maxDurationMs: Math.min(240_000, Math.max(30_000, Number(timeoutMs) || 180_000)),
+        verifyCommands: [],
+        onEvent: (ev) => onEvent?.(ev),
+      });
+      const ok = resRun.status === "completed";
+      const errText = ok ? "" : String(resRun.finalResult || resRun.pendingDecision?.reason || resRun.status || "Blokada wykonawcy.");
+      const quotaExhausted =
+        !ok &&
+        (resRun.pendingDecision?.kind === "no_free_provider" ||
+          /429|rate.?limit|quota|wszyscy kandydaci|brak dostępnego|resource_exhausted/i.test(errText));
+      return {
+        ok,
+        stdout: resRun.finalResult || "",
+        error: errText,
+        quotaExhausted,
+        provider: resRun.activeExecutor?.provider || null,
+        model: resRun.activeExecutor?.model || null,
+      };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return {
+        ok: false,
+        error: msg,
+        quotaExhausted: /429|rate.?limit|quota|wszyscy kandydaci|brak dostępnego/i.test(msg),
+      };
+    }
+  };
   const daemon = createBackgroundForgeDaemon({
     defaultRepoRoot: rootDefault,
     getRuntimeKeys: () => serverRuntimeKeys,
     harnessRunner: daemonHarnessRunner,
+    freeMeshRunner,
   });
-  const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
-  const sseClients = new Set(); // { res, runId, keepAlive }
+  const nonstopQueue = createNonstopAutonomousQueue({
+    repoRoot: rootDefault,
+    providerPool: pool,
+    freeMeshRunner,
+    hasUserActiveRun: () => activeRuns.size > 0,
+    autoStartScheduler: !process.env.VITEST && !injectedPool,
+  });
 
   const broadcastSse = (runId, event, state) => {
     const payload = `event: ${event.type}\ndata: ${JSON.stringify(redactDeep({ event, state }).value)}\n\n`;
@@ -373,6 +422,49 @@ export function createForgeServer({
           quiet: true,
         });
         sendJson(req, res, 200, out);
+        return;
+      }
+
+      // --- NON-STOP 24/7 AUTONOMOUS FREE-TIER QUEUE (0,00 PLN) ---
+      if (req.method === "GET" && pathname === "/api/nonstop-queue/status") {
+        sendJson(req, res, 200, nonstopQueue.getStatus());
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/config") {
+        const body = await readJsonBody(req);
+        const st = nonstopQueue.updateConfig({
+          enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
+          autoApplyVerified: typeof body.autoApplyVerified === "boolean" ? body.autoApplyVerified : undefined,
+          pauseBetweenTasksSec: body.pauseBetweenTasksSec,
+        });
+        sendJson(req, res, 200, st);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/enqueue") {
+        const body = await readJsonBody(req);
+        const resEnq = nonstopQueue.enqueueCustomTask({
+          title: String(body.title || ""),
+          prompt: String(body.prompt || ""),
+          category: body.category ? String(body.category) : "custom",
+          targetFiles: Array.isArray(body.targetFiles) ? body.targetFiles : [],
+          verifyTestFile: body.verifyTestFile ? String(body.verifyTestFile) : "",
+          priorityFront: body.priorityFront === true,
+        });
+        sendJson(req, res, resEnq.ok ? 201 : 400, resEnq);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/tick") {
+        const out = await nonstopQueue.runTick({ force: false });
+        sendJson(req, res, 200, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/reset-task") {
+        const body = await readJsonBody(req);
+        sendJson(req, res, 200, nonstopQueue.resetTask(String(body.taskId || "")));
         return;
       }
 
@@ -1031,6 +1123,7 @@ export function createForgeServer({
 
   async function close() {
     for (const active of activeRuns.values()) active.controller.abort();
+    nonstopQueue.shutdown?.();
     daemon.shutdown?.();
     pool.close?.();
     for (const c of [...sseClients]) {

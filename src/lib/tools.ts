@@ -3728,6 +3728,55 @@ const tools: Tool[] = [
       return lines.join("\n");
     },
   },
+  {
+    def: {
+      name: "forge_nonstop_queue",
+      description: "Zarządzaj miesięczną kolejką autonomicznej pracy nad JARVIS-em 24/7 (0,00 PLN, auto-wznawianie po odnowieniu limitów free). Akcje: status | enable | disable | enqueue | run_next.",
+      input_schema: obj(
+        {
+          action: str("status | enable | disable | enqueue | run_next"),
+          title: str("Tytuł własnego zadania (dla action=enqueue)"),
+          prompt: str("Treść promptu dla darmowych modeli (dla action=enqueue)"),
+          priorityFront: { type: "boolean", description: "Czy wstawić na sam początek kolejki" },
+          repoPath: str("Opcjonalna ścieżka repozytorium"),
+        },
+        ["action"],
+      ),
+    },
+    run: async (args) => {
+      const a = args as { action?: string; title?: string; prompt?: string; priorityFront?: boolean; repoPath?: string };
+      const action = String(a.action || "status").trim().toLowerCase();
+      const fc = await import("./forgeClient");
+      if (action === "enable" || action === "disable") {
+        const st = await fc.updateNonstopQueueConfig({ enabled: action === "enable", repoPath: a.repoPath });
+        if (!st.ok) return `Nie udało się zmienić stanu kolejki 24/7: ${st.error || "Forge offline"}.`;
+        return action === "enable"
+          ? `🟢 Włączyłem autonomiczną kolejkę 24/7 nad JARVIS-em (0,00 PLN). W kolejce: ${st.counts?.pending ?? 0}/${st.counts?.total ?? 120}.`
+          : `⏸ Wstrzymałem autonomiczną kolejkę 24/7 nad JARVIS-em — wszystkie darmowe limity są teraz zarezerwowane dla Twoich projektów.`;
+      }
+      if (action === "enqueue") {
+        const r = await fc.enqueueNonstopCustomTask({
+          title: String(a.title || "").trim() || "Własne zadanie",
+          prompt: String(a.prompt || "").trim(),
+          priorityFront: a.priorityFront !== false,
+          repoPath: a.repoPath,
+        });
+        return r.ok ? `➕ Dodałem do kolejki 24/7: „${r.task?.title}”.` : `Nie udało się dodać zadania: ${r.error || "błąd"}.`;
+      }
+      if (action === "run_next") {
+        const r = await fc.triggerNonstopQueueTick(a.repoPath);
+        return r.started ? "▶ Uruchomiłem następne zadanie z kolejki 24/7 w izolowanym Git worktree (0,00 PLN)." : `Status: ${r.reason || r.error || "oczekiwanie"}.`;
+      }
+      const st = await fc.fetchNonstopQueueStatus(a.repoPath);
+      if (!st.ok) return `Kolejka 24/7 niedostępna: ${st.error || "serwer Forge :3220 offline"}.`;
+      return [
+        `Kolejka 24/7 (0,00 PLN, Epoka #${st.epoch ?? 1}): ${st.config?.enabled ? "WŁĄCZONA" : "WYŁĄCZONA"} · stan: ${st.queueState}.`,
+        `• Ukończono: ${st.counts?.completed ?? 0}/${st.counts?.total ?? 120} · oczekuje: ${st.counts?.pending ?? 0} · gotowe w Worktree: ${st.counts?.readyToApply ?? 0}.`,
+        st.nextQuotaResumeAt ? `• Auto-wznowienie po odnowieniu limitu free: ${st.nextQuotaResumeAt}.` : "",
+        st.lastSummary ? `• Ostatni stan: ${st.lastSummary}` : "",
+      ].filter(Boolean).join("\n");
+    },
+  },
   // --- Polimatyczny Arsenał Umiejętności i Uniwersalny Doktor Błędów (lazy-loaded z polymathSkills.ts) ---
   {
     def: {

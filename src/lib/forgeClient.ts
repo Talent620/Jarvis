@@ -6,7 +6,7 @@
 import { desktop } from "./desktop";
 import { fetchTimeout } from "./http";
 import { privateJarvisEndpoint } from "./cloudDesktopOrigin";
-import { orderedKeys } from "./keys";
+import { isMainVaultHandle, orderedKeys, ZERO_KEY_SENTINEL } from "./keys";
 import { store } from "./store";
 
 export const FORGE_DEFAULT_URL = privateJarvisEndpoint("/api/forge") || "http://127.0.0.1:3220";
@@ -431,21 +431,35 @@ export function collectJarvisProviderKeys(costPolicy: ForgeCostPolicy = "zero_co
 
   const freeIds = ["gemini", "cerebras", "groq", "mistral", "openrouter", "nvidia", "github", "cohere"] as const;
   for (const id of freeIds) {
-    const key = orderedKeys(id)[0] || (s.keys && s.keys[id]) || "";
-    if (key && key.trim()) out[id] = key.trim();
+    const candidates = [...orderedKeys(id), (s.keys && s.keys[id]) || ""];
+    const cleanList: string[] = [];
+    for (const raw of candidates) {
+      for (const part of String(raw || "").split(/[\s,;]+/)) {
+        const clean = part.trim().replace(/^["']|["']$/g, "");
+        if (!clean || isMainVaultHandle(clean) || clean === ZERO_KEY_SENTINEL) continue;
+        if (!cleanList.includes(clean)) cleanList.push(clean);
+      }
+    }
+    if (cleanList.length > 0) out[id] = id === "nvidia" ? cleanList.join(",") : cleanList[0];
   }
   const extraKeys = (s.keys || {}) as Record<string, string | undefined>;
-  if (extraKeys.sambanova && extraKeys.sambanova.trim()) out.sambanova = extraKeys.sambanova.trim();
-  if (extraKeys.cloudflare && extraKeys.cloudflare.trim()) out.cloudflare = extraKeys.cloudflare.trim();
+  if (extraKeys.sambanova && extraKeys.sambanova.trim() && !isMainVaultHandle(extraKeys.sambanova)) out.sambanova = extraKeys.sambanova.trim();
+  if (extraKeys.cloudflare && extraKeys.cloudflare.trim() && !isMainVaultHandle(extraKeys.cloudflare)) out.cloudflare = extraKeys.cloudflare.trim();
   if (extraKeys.cloudflareAccountId && extraKeys.cloudflareAccountId.trim()) out.cloudflareAccountId = extraKeys.cloudflareAccountId.trim();
 
   if (costPolicy === "allow_promo_credits" || costPolicy === "allow_credits" || costPolicy === "allow_paid") {
-    const modalKey = orderedKeys("modal")[0] || (s.keys && s.keys.modal) || "";
+    const modalKey = [...orderedKeys("modal"), (s.keys && s.keys.modal) || ""].find((k) => {
+      const c = String(k || "").trim();
+      return Boolean(c && !isMainVaultHandle(c) && c !== ZERO_KEY_SENTINEL);
+    }) || "";
     if (modalKey && modalKey.trim()) out.modal = modalKey.trim();
     if (s.modalUrl && s.modalUrl.trim()) out.modalUrl = s.modalUrl.trim();
   }
   if (costPolicy === "allow_paid") {
-    const anthropicKey = orderedKeys("anthropic")[0] || (s.keys && s.keys.anthropic) || "";
+    const anthropicKey = [...orderedKeys("anthropic"), (s.keys && s.keys.anthropic) || ""].find((k) => {
+      const c = String(k || "").trim();
+      return Boolean(c && !isMainVaultHandle(c) && c !== ZERO_KEY_SENTINEL);
+    }) || "";
     if (anthropicKey && anthropicKey.trim()) out.anthropic = anthropicKey.trim();
   }
   return out;
@@ -1433,6 +1447,153 @@ export async function fetchDailyImproverStatus(repoPath?: string): Promise<Forge
   try {
     const q = repoPath ? `?path=${encodeURIComponent(repoPath)}` : "";
     return await forgeFetch<ForgeDailyImproverStatus>(`/api/daily-improver/status${q}`, { method: "GET" });
+  } catch (err) {
+    return {
+      ok: false,
+      costPolicy: "zero_cost",
+      estimatedCostPln: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+// === Non-Stop 24/7 Autonomous Free-Tier Queue (0,00 PLN) ===
+
+export interface ForgeNonstopQueueTask {
+  id: string;
+  order: number;
+  epoch: number;
+  category: string;
+  categoryLabelPl: string;
+  title: string;
+  prompt: string;
+  targetFiles: string[];
+  verifyTestFile?: string;
+  status: "PENDING" | "RUNNING" | "WAITING_QUOTA" | "COMPLETED" | "READY_TO_APPLY" | "SKIPPED_SAFE";
+  custom?: boolean;
+  attempts?: number;
+  lastError?: string | null;
+  lastModel?: string | null;
+  changedFiles?: string[];
+  updatedAt?: string | null;
+  finishedAt?: string | null;
+}
+
+export interface ForgeNonstopQueueStatus {
+  ok: boolean;
+  costPolicy: "zero_cost";
+  estimatedCostPln: number;
+  queueState?: "IDLE" | "RUNNING" | "PAUSED_BY_USER" | "YIELDING_TO_USER" | "WAITING_FOR_FREE_QUOTA";
+  config?: {
+    enabled: boolean;
+    autoApplyVerified: boolean;
+    pauseBetweenTasksSec: number;
+    maxRepairAttempts: number;
+    costPolicy: "zero_cost";
+  };
+  epoch?: number;
+  counts?: {
+    total: number;
+    pending: number;
+    running: number;
+    waitingQuota: number;
+    completed: number;
+    readyToApply: number;
+    skippedSafe: number;
+  };
+  currentTask?: ForgeNonstopQueueTask | null;
+  nextQuotaResumeAt?: string | null;
+  lastQuotaReason?: string | null;
+  lastSummary?: string | null;
+  quotaStatus?: {
+    anyReadyNow: boolean;
+    readyProviders: string[];
+    earliestResetMs: number | null;
+    earliestResetIso: string | null;
+    cooldownProviders: Array<{ id: string; resetAtIso: string; remainingSec: number; reason?: string }>;
+  } | null;
+  upcomingTasks?: ForgeNonstopQueueTask[];
+  recentTasks?: ForgeNonstopQueueTask[];
+  error?: string;
+}
+
+export async function fetchNonstopQueueStatus(repoPath?: string): Promise<ForgeNonstopQueueStatus> {
+  try {
+    const q = repoPath ? `?path=${encodeURIComponent(repoPath)}` : "";
+    return await forgeFetch<ForgeNonstopQueueStatus>(`/api/nonstop-queue/status${q}`, { method: "GET" });
+  } catch (err) {
+    return {
+      ok: false,
+      costPolicy: "zero_cost",
+      estimatedCostPln: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function updateNonstopQueueConfig(patch: {
+  enabled?: boolean;
+  autoApplyVerified?: boolean;
+  pauseBetweenTasksSec?: number;
+  repoPath?: string;
+}): Promise<ForgeNonstopQueueStatus> {
+  try {
+    return await forgeFetch<ForgeNonstopQueueStatus>("/api/nonstop-queue/config", {
+      method: "POST",
+      body: JSON.stringify(patch),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      costPolicy: "zero_cost",
+      estimatedCostPln: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function enqueueNonstopCustomTask(payload: {
+  title: string;
+  prompt: string;
+  category?: string;
+  targetFiles?: string[];
+  verifyTestFile?: string;
+  priorityFront?: boolean;
+  repoPath?: string;
+}): Promise<{ ok: boolean; task?: ForgeNonstopQueueTask; status?: ForgeNonstopQueueStatus; error?: string }> {
+  try {
+    return await forgeFetch("/api/nonstop-queue/enqueue", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function triggerNonstopQueueTick(repoPath?: string): Promise<{
+  ok: boolean;
+  started?: boolean;
+  reason?: string;
+  status?: ForgeNonstopQueueStatus;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/nonstop-queue/tick", {
+      method: "POST",
+      body: JSON.stringify({ repoPath: repoPath || undefined }),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function resetNonstopQueueTask(taskId: string, repoPath?: string): Promise<ForgeNonstopQueueStatus> {
+  try {
+    return await forgeFetch<ForgeNonstopQueueStatus>("/api/nonstop-queue/reset-task", {
+      method: "POST",
+      body: JSON.stringify({ taskId, repoPath: repoPath || undefined }),
+    });
   } catch (err) {
     return {
       ok: false,

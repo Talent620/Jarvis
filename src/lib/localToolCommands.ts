@@ -21,6 +21,7 @@ export type LocalUiCommandAction =
   | { type: "open_module_window"; moduleId: string; label?: string }
   | { type: "window_manager" }
   | { type: "daily_free_improver"; action: "run" | "status" }
+  | { type: "nonstop_queue"; action: "enable" | "disable" | "status" }
   | { type: "voice_autonomy"; unrestricted: boolean }
   | { type: "live_problem_solve" }
   | { type: "incognito"; enabled: boolean }
@@ -144,6 +145,15 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
   if (/^(?:status\s+darmowych\s+limitow|ile\s+zostalo\s+darmowych\s+limitow|raport\s+codziennych\s+ulepszen|co\s+ulepszyly\s+darmowe\s+modele)$/.test(f)) {
     return { name: "ui_command", input: { type: "daily_free_improver", action: "status" } };
+  }
+  if (/^(?:wylacz|zatrzymaj|wstrzymaj|pauzuj)\s+(?:(?:autonomiczna\s+prace|kolejke(?:\s+24\/7|\s+darmowych\s+zadan|\s+ulepszania)?|prace)(?:\s+nad\s+jarvisem)?)$/.test(f)) {
+    return { name: "ui_command", input: { type: "nonstop_queue", action: "disable" } };
+  }
+  if (/^(?:wlacz|wznow|uruchom)\s+(?:(?:autonomiczna\s+prace|kolejke(?:\s+24\/7|\s+darmowych\s+zadan|\s+ulepszania)?|prace)(?:\s+nad\s+jarvisem)?)$/.test(f)) {
+    return { name: "ui_command", input: { type: "nonstop_queue", action: "enable" } };
+  }
+  if (/^(?:status\s+kolejki(?:\s+24\/7|\s+darmowej)?|co\s+robi\s+kolejka)$/.test(f)) {
+    return { name: "ui_command", input: { type: "nonstop_queue", action: "status" } };
   }
   if (/^(?:menedzer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
     return { name: "ui_command", input: { type: "window_manager" } };

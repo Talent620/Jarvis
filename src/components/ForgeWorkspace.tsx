@@ -74,6 +74,10 @@ import {
   fetchDailyImproverStatus,
   runDailyImproverCycle,
   updateDailyImproverConfig,
+  fetchNonstopQueueStatus,
+  updateNonstopQueueConfig,
+  enqueueNonstopCustomTask,
+  triggerNonstopQueueTick,
   FALLBACK_FORGE_MODEL_CATALOG,
   getForgeGuardrails,
   getForgeHarnessesStatus,
@@ -100,6 +104,7 @@ import {
   type ForgeDaemonJob,
   type ForgeDailyImproverFinding,
   type ForgeDailyImproverStatus,
+  type ForgeNonstopQueueStatus,
   type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
   type ForgeHarnessId,
@@ -178,6 +183,11 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   );
   const [dailyImproverStatus, setDailyImproverStatus] = useState<ForgeDailyImproverStatus | null>(null);
   const [runningDailyImprover, setRunningDailyImprover] = useState<boolean>(false);
+  const [nonstopStatus, setNonstopStatus] = useState<ForgeNonstopQueueStatus | null>(null);
+  const [nonstopBusy, setNonstopBusy] = useState<boolean>(false);
+  const [nonstopFormOpen, setNonstopFormOpen] = useState<boolean>(false);
+  const [nonstopTitle, setNonstopTitle] = useState<string>("");
+  const [nonstopPrompt, setNonstopPrompt] = useState<string>("");
   const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
@@ -393,6 +403,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       void fetchDailyImproverStatus(repoPath || undefined).then((st) => {
         if (st && st.ok) setDailyImproverStatus(st);
       }).catch(() => {});
+      void fetchNonstopQueueStatus(repoPath || undefined).then((st) => {
+        if (st && st.ok) setNonstopStatus(st);
+      }).catch(() => {});
       if (catRes && catRes.ok && Array.isArray(catRes.catalog) && catRes.catalog.length > 0) {
         setModelCatalog(catRes.catalog);
       }
@@ -459,6 +472,16 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }, 3000);
     return () => clearInterval(t);
   }, [connected, daemonRunningCount]);
+
+  useEffect(() => {
+    if (!connected || !nonstopStatus?.config?.enabled) return;
+    const t = setInterval(() => {
+      void fetchNonstopQueueStatus(repoPath || undefined)
+        .then((st) => { if (st && st.ok) setNonstopStatus(st); })
+        .catch(() => {});
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [connected, nonstopStatus?.config?.enabled, repoPath]);
 
   useEffect(() => {
     const local = previewForgeModelRouteLocal(goal, preferZeroCostRouter);
@@ -961,6 +984,71 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     }
   };
 
+  const handleToggleNonstopQueue = async (enabled: boolean) => {
+    if (nonstopBusy) return;
+    setNonstopBusy(true);
+    try {
+      const st = await updateNonstopQueueConfig({ enabled, repoPath: repoPath || undefined });
+      if (st && st.ok) setNonstopStatus(st);
+      setNotice(
+        enabled
+          ? "🟢 Autonomiczna praca 24/7 nad JARVIS-em (0,00 PLN) WŁĄCZONA — kolejka wznawia po resecie limitów free."
+          : "⏸ Autonomiczna praca 24/7 WYŁĄCZONA — wszystkie darmowe limity są zarezerwowane wyłącznie dla Ciebie.",
+      );
+    } finally {
+      setNonstopBusy(false);
+    }
+  };
+
+  const handleToggleNonstopAutoApply = async (autoApplyVerified: boolean) => {
+    if (nonstopBusy) return;
+    setNonstopBusy(true);
+    try {
+      const st = await updateNonstopQueueConfig({ autoApplyVerified, repoPath: repoPath || undefined });
+      if (st && st.ok) setNonstopStatus(st);
+      setNotice(
+        autoApplyVerified
+          ? "✅ Auto-wdrażanie zweryfikowanych zmian (ES2019 + Testy PASS) włączone."
+          : "🛡 Zmiany po testach będą czekać jako READY_TO_APPLY do ręcznego zatwierdzenia.",
+      );
+    } finally {
+      setNonstopBusy(false);
+    }
+  };
+
+  const handleTriggerNonstopTick = async () => {
+    if (nonstopBusy) return;
+    setNonstopBusy(true);
+    try {
+      const res = await triggerNonstopQueueTick(repoPath || undefined);
+      if (res.status && res.status.ok) setNonstopStatus(res.status);
+      setNotice(res.started ? "▶ Uruchomiono kolejny krok kolejki 24/7 w izolowanym Git worktree." : (res.reason || res.error || "Brak wolnego zadania."));
+    } finally {
+      setNonstopBusy(false);
+    }
+  };
+
+  const handleAddNonstopCustomTask = async () => {
+    const t = nonstopTitle.trim();
+    const p = nonstopPrompt.trim();
+    if (!t || !p || nonstopBusy) return;
+    setNonstopBusy(true);
+    try {
+      const res = await enqueueNonstopCustomTask({ title: t, prompt: p, priorityFront: true, repoPath: repoPath || undefined });
+      if (res.ok) {
+        if (res.status) setNonstopStatus(res.status);
+        setNonstopTitle("");
+        setNonstopPrompt("");
+        setNonstopFormOpen(false);
+        setNotice(`➕ Dodano zadanie na początek kolejki 24/7: „${t}”.`);
+      } else {
+        setNotice(res.error || "Nie udało się dodać zadania do kolejki 24/7.");
+      }
+    } finally {
+      setNonstopBusy(false);
+    }
+  };
+
   const handleScanOpportunities = async () => {
     if (scanningOpps) return;
     setScanningOpps(true);
@@ -1355,6 +1443,10 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       onRunDailyImprover={() => void handleRunDailyImprover()}
       onToggleDailyImprover={(en) => void handleToggleDailyImprover(en)}
       onQueueDailyFinding={(finding) => void handleQueueDailyFinding(finding)}
+      nonstopQueueStatus={nonstopStatus}
+      onToggleNonstopQueue={(en) => void handleToggleNonstopQueue(en)}
+      onToggleNonstopAutoApply={(aa) => void handleToggleNonstopAutoApply(aa)}
+      onTriggerNonstopTick={() => void handleTriggerNonstopTick()}
     />
   );
 
@@ -1853,6 +1945,123 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 </div>
               )}
             </div>
+
+            <section className="fmf-section-card" aria-label="Autonomiczna kolejka 24/7" data-testid="forge-nonstop-panel">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">
+                    AUTONOMICZNA PRACA 24/7 · 0,00 PLN · EPOKA #{nonstopStatus?.epoch ?? 1}
+                  </div>
+                  <div className="fmf-section-title">
+                    Kolejka ulepszania JARVIS-a ({nonstopStatus?.counts?.completed ?? 0}/{nonstopStatus?.counts?.total ?? 120})
+                  </div>
+                </div>
+                <span className={`fmf-badge ${!nonstopStatus?.config?.enabled ? "is-warn" : nonstopStatus?.queueState === "WAITING_FOR_FREE_QUOTA" ? "is-warn" : nonstopStatus?.queueState === "RUNNING" ? "is-ok" : "is-cyan"}`}>
+                  {!nonstopStatus?.config?.enabled
+                    ? "WYŁĄCZONO — LIMITY DLA CIEBIE"
+                    : nonstopStatus?.queueState === "WAITING_FOR_FREE_QUOTA"
+                      ? `CZEKA NA LIMIT (${nonstopStatus.nextQuotaResumeAt ? new Date(nonstopStatus.nextQuotaResumeAt).toLocaleTimeString("pl-PL") : "auto"})`
+                      : nonstopStatus?.queueState === "RUNNING"
+                        ? "PRACUJE W WORKTREE"
+                        : nonstopStatus?.queueState === "YIELDING_TO_USER"
+                          ? "USTĘPUJE TWOJEJ MISJI"
+                          : "GOTOWA (AUTO-WZNAWIANIE)"}
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className={`fmf-btn${nonstopStatus?.config?.enabled !== false ? " fmf-btn-primary" : ""}`}
+                  style={{ minHeight: 44, fontSize: 12.5 }}
+                  disabled={nonstopBusy}
+                  onClick={() => void handleToggleNonstopQueue(!(nonstopStatus?.config?.enabled ?? true))}
+                  data-testid="forge-nonstop-autonomy-toggle"
+                >
+                  {nonstopStatus?.config?.enabled !== false
+                    ? "🟢 Autonomiczna praca 24/7: WŁ. (Wyłącz, by zachować limity free)"
+                    : "⏸ Autonomiczna praca 24/7: WYŁ. (Kliknij, by wznowić)"}
+                </button>
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 44, fontSize: 12.5 }}
+                  disabled={nonstopBusy}
+                  onClick={() => void handleToggleNonstopAutoApply(!(nonstopStatus?.config?.autoApplyVerified ?? true))}
+                  data-testid="forge-nonstop-autoapply-toggle"
+                >
+                  {nonstopStatus?.config?.autoApplyVerified !== false
+                    ? "✅ Auto-wdrażaj zweryfikowane: WŁ."
+                    : "🛡 Auto-wdrażaj zweryfikowane: WYŁ."}
+                </button>
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 44, fontSize: 12.5 }}
+                  disabled={nonstopBusy || nonstopStatus?.queueState === "RUNNING"}
+                  onClick={() => void handleTriggerNonstopTick()}
+                  data-testid="forge-nonstop-tick-btn"
+                >
+                  ▶ Uruchom 1 krok teraz
+                </button>
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 44, fontSize: 12.5 }}
+                  onClick={() => setNonstopFormOpen((v) => !v)}
+                  data-testid="forge-nonstop-add-toggle"
+                >
+                  {nonstopFormOpen ? "Zamknij formularz" : "➕ Dodaj własny prompt"}
+                </button>
+              </div>
+              {nonstopStatus?.lastSummary && (
+                <div className="fmf-account-sub ots-tabular" style={{ marginTop: 4 }}>
+                  {nonstopStatus.lastSummary}
+                  {" · "}W kolejce: {nonstopStatus.counts?.pending ?? 0}
+                  {" · "}Aktywne darmowe API: {nonstopStatus.quotaStatus?.readyProviders?.length ? nonstopStatus.quotaStatus.readyProviders.join(", ") : "odnawianie limitu"}
+                </div>
+              )}
+              {nonstopFormOpen && (
+                <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+                  <input
+                    type="text"
+                    value={nonstopTitle}
+                    onChange={(e) => setNonstopTitle(e.target.value)}
+                    placeholder="Krótki tytuł zadania (np. Popraw test walidatora)"
+                    aria-label="Tytuł własnego zadania w kolejce 24/7"
+                    style={{ minHeight: 40, padding: "0 10px", borderRadius: 6, border: "1px solid var(--smw-border-strong)", background: "var(--smw-bg-root)", color: "var(--smw-text-primary)" }}
+                  />
+                  <textarea
+                    value={nonstopPrompt}
+                    onChange={(e) => setNonstopPrompt(e.target.value)}
+                    placeholder="Opisz dokładny cel i plik docelowy (darmowe modele 0,00 PLN)…"
+                    aria-label="Treść promptu w kolejce 24/7"
+                    rows={3}
+                    style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid var(--smw-border-strong)", background: "var(--smw-bg-root)", color: "var(--smw-text-primary)", resize: "vertical" }}
+                  />
+                  <div>
+                    <button
+                      type="button"
+                      className="fmf-btn fmf-btn-primary"
+                      style={{ minHeight: 44, fontSize: 12.5 }}
+                      disabled={nonstopBusy || !nonstopTitle.trim() || !nonstopPrompt.trim()}
+                      onClick={() => void handleAddNonstopCustomTask()}
+                    >
+                      Dodaj na początek kolejki 24/7
+                    </button>
+                  </div>
+                </div>
+              )}
+              {(nonstopStatus?.upcomingTasks || []).length > 0 && (
+                <div style={{ display: "grid", gap: 4, marginTop: 4 }}>
+                  <div className="fmf-account-sub" style={{ fontWeight: 600 }}>Najbliższe w kolejce (0,00 PLN):</div>
+                  {(nonstopStatus?.upcomingTasks || []).slice(0, 3).map((t) => (
+                    <div key={t.id} className="fmf-account-sub ots-tabular">
+                      • <strong>#{t.order}</strong> {t.title} <span className="muted">({t.categoryLabelPl})</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <section className="fmf-section-card" aria-label="Kolejka Pracy w Tle" data-testid="forge-daemon-panel">
               <div className="fmf-section-head">

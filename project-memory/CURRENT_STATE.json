@@ -1,21 +1,31 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-22T00:44:39.811Z",
+  "generatedAt": "2026-12-22T01:30:40.448Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "5ed0a50788d25dca372f96ecb7e76bfaf0e5dc95",
-    "shortCommit": "5ed0a50",
+    "commit": "2ad76fe28358816185d12e876996558fe772592c",
+    "shortCommit": "2ad76fe",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
+      " M forge/background-daemon.mjs",
+      " M forge/daily-free-improver.mjs",
+      " M forge/providers.mjs",
+      " M forge/server.mjs",
+      " M src/App.tsx",
+      " M src/components/ForgeWorkspace.tsx",
+      " M src/components/forge/ForgeEvolutionCenter.tsx",
+      " M src/lib/forgeClient.ts",
+      " M src/lib/localToolCommands.ts",
       " M src/lib/permissions.ts",
-      " M src/lib/store.ts",
-      " M tests/jarvis7OwnerAutonomyAndMemory.test.ts"
+      " M src/lib/tools.ts",
+      "?? forge/nonstop-autonomous-queue.mjs",
+      "?? tests/forgeNonstopQueueAndSelfHeal.test.ts"
     ],
-    "worktreeFingerprint": "9459a499308388a75b8f2af0dfdd8d5269693e3a2fc33c65b20e36e61692bb79"
+    "worktreeFingerprint": "32a92203b6d1b3579f8f9527e91b5f785e7069f242d180842b9c97da14ecf37a"
   },
   "repository": {
     "status": "OK",
@@ -348,6 +358,7 @@
       "find_leads",
       "forge_capture_fix",
       "forge_mission_control",
+      "forge_nonstop_queue",
       "forget_fact",
       "free_api_hub_status",
       "gcal_add",
@@ -624,6 +635,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "2ad76fe",
+      "date": "2026-12-22T01:44:40+01:00",
+      "subject": "feat(defaults): ustaw najlepszy polski głos MarekNeural/Piper i tryb 0 zł jako domyślne"
+    },
+    {
       "hash": "5ed0a50",
       "date": "2026-12-22T01:27:30+01:00",
       "subject": "fix(routing): odłącz pustą Ollamę (0 modeli) i podnieś connectTimeoutMs chmury do 12s"
@@ -667,11 +683,6 @@
       "hash": "66009ac",
       "date": "2026-12-21T22:19:32+01:00",
       "subject": "chore(memory): sync CURRENT_STATE @ 29da07c"
-    },
-    {
-      "hash": "29da07c",
-      "date": "2026-12-21T21:52:03+01:00",
-      "subject": "feat(live-voice): natural companion debate, deeper memory/context & execute-now override"
     }
   ],
   "checks": {
@@ -685,7 +696,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 5ed0a50 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 2ad76fe — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -698,7 +709,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 5ed0a50 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 2ad76fe — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -712,7 +723,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 5ed0a50 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 2ad76fe — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -725,7 +736,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 5ed0a50 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 2ad76fe — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1081,5 +1092,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "6de7a6086e379e1732d531a30355be34fa0e993171b9cc08c00910626025a8b1"
+  "integrity": "2801bee7b139b5c356defd429cea1702f2c2181442f5b8a0d7563d7bc1eaec2e"
 }

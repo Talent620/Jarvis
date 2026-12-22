@@ -51,6 +51,9 @@ export const RETIRED_MODEL_REMAPS = {
   "nvidia/nemotron-3-ultra-550b-a55b": "nvidia/nemotron-3.5-super-vl-120b-a12b",
   "nvidia/nemotron-3.5-bolt-e4b": "nvidia/nemotron-3.5-lightning-30b-a3b",
   "qwen/qwen4-35b-a3b": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "qwen/qwen-2.5-coder-32b-instruct:free": "z-ai/glm-5.3:free",
+  "deepseek/deepseek-chat-v3-0324:free": "z-ai/glm-5.3:free",
+  "meta-llama/llama-3.3-70b-instruct:free": "google/gemma-4-31b-it:free",
 };
 
 const FOCUS_META = {
@@ -176,7 +179,7 @@ export function buildFreeProviderPool(envObj = null) {
       endpoint: "https://openrouter.ai/api/v1/chat/completions",
       keys: openrouterKey ? [openrouterKey] : [],
       keyCount: openrouterKey ? 1 : 0,
-      models: ["deepseek/deepseek-chat-v3-0324:free"],
+      models: ["z-ai/glm-5.3:free", "prime-intellect/intellect-4:free", "google/gemma-4-31b-it:free", "openrouter/free"],
       configured: Boolean(openrouterKey),
       costTier: "free_api",
     },
@@ -227,7 +230,10 @@ export function isProviderAllowedForZeroCost(providerId, model = "") {
   const pid = String(providerId || "").trim().toLowerCase();
   if (!pid || BLOCKED_PAID_PROVIDERS.has(pid)) return false;
   if (!ALLOWED_FREE_PROVIDERS.has(pid)) return false;
-  if (pid === "openrouter" && model && !String(model).endsWith(":free")) return false;
+  if (pid === "openrouter" && model) {
+    const ml = String(model).trim().toLowerCase();
+    if (!ml.endsWith(":free") && ml !== "openrouter/free") return false;
+  }
   return true;
 }
 
@@ -530,7 +536,8 @@ function buildRoleCandidates(pool, role) {
     pushSingle(pool.cohere, "command-a-03-2025", "cohere#1");
   }
   pushSingle(pool.groq, "llama-3.3-70b-versatile", "groq#1");
-  pushSingle(pool.openrouter, "deepseek/deepseek-chat-v3-0324:free", "openrouter#free");
+  pushSingle(pool.openrouter, "z-ai/glm-5.3:free", "openrouter#free");
+  pushSingle(pool.openrouter, "openrouter/free", "openrouter#router");
   pushSingle(pool.gemini, "gemini-2.5-flash", "gemini#1");
   return list;
 }

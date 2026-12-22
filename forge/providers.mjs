@@ -76,6 +76,7 @@ export const FORGE_PROVIDERS = {
       debugger: "gemini-3.8-flash",
       reviewer: "gemini-3.5-flash-lite",
     },
+    fallbackModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"],
     rolePriority: { architect: 96, developer: 90, debugger: 92, reviewer: 94 },
   },
   cerebras: {
@@ -153,6 +154,12 @@ export const FORGE_PROVIDERS = {
       debugger: "qwen/qwen4-35b-a3b",
       reviewer: "nvidia/nemotron-3.5-lightning-30b-a3b",
     },
+    fallbackModels: [
+      "qwen/qwen4-35b-a3b",
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    ],
     rolePriority: { architect: 85, developer: 92, debugger: 91, reviewer: 84 },
   },
   openrouter: {
@@ -169,11 +176,21 @@ export const FORGE_PROVIDERS = {
     privacyNote: "Zależy od upstream dostawcy modelu `:free`.",
     contextChars: 48_000,
     roleModels: {
-      architect: "deepseek/deepseek-chat-v3-0324:free",
-      developer: "qwen/qwen-2.5-coder-32b-instruct:free",
-      debugger: "deepseek/deepseek-chat-v3-0324:free",
-      reviewer: "meta-llama/llama-3.3-70b-instruct:free",
+      architect: "prime-intellect/intellect-4:free",
+      developer: "z-ai/glm-5.3:free",
+      debugger: "z-ai/glm-5.3:free",
+      reviewer: "google/gemma-4-31b-it:free",
     },
+    fallbackModels: [
+      "z-ai/glm-5.3:free",
+      "prime-intellect/intellect-4:free",
+      "google/gemma-4-31b-it:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "nvidia/nemotron-3.5-lightning:free",
+      "scaledown/toolcall:free",
+      "openrouter/free",
+    ],
     rolePriority: { architect: 84, developer: 86, debugger: 85, reviewer: 86 },
   },
   github: {
@@ -451,8 +468,11 @@ export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_
     if (category !== COST_CATEGORIES.LOCAL_FREE && category !== COST_CATEGORIES.API_FREE) {
       return { ok: false, category, reason: `Dostawca ${providerSpec.id} ma kategorię "${category}" — zablokowany w trybie zero_cost (tylko Local Free + API Free).` };
     }
-    if (providerSpec.requireFreeSuffixInZeroCost && !/:free$/i.test(String(modelId || ""))) {
-      return { ok: false, category, reason: `OpenRouter w trybie zero_cost dopuszcza wyłącznie modele z sufiksem ":free" (otrzymano "${modelId}").` };
+    if (providerSpec.requireFreeSuffixInZeroCost) {
+      const normModel = String(modelId || "").trim().toLowerCase();
+      if (!/:free$/i.test(normModel) && normModel !== "openrouter/free") {
+        return { ok: false, category, reason: `OpenRouter w trybie zero_cost dopuszcza wyłącznie modele z sufiksem ":free" lub "openrouter/free" (otrzymano "${modelId}").` };
+      }
     }
     return { ok: true, category };
   }
@@ -460,8 +480,11 @@ export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_
     if (category === COST_CATEGORIES.PAID) {
       return { ok: false, category, reason: `Dostawca ${providerSpec.id} należy do rozliczenia płatnego — twardo zablokowany w polityce kredytów promocyjnych.` };
     }
-    if (providerSpec.requireFreeSuffixInZeroCost && !/:free$/i.test(String(modelId || ""))) {
-      return { ok: false, category, reason: `OpenRouter bez sufiksu ":free" wymaga płatnych środków — zablokowany w polityce kredytów promocyjnych.` };
+    if (providerSpec.requireFreeSuffixInZeroCost) {
+      const normModel = String(modelId || "").trim().toLowerCase();
+      if (!/:free$/i.test(normModel) && normModel !== "openrouter/free") {
+        return { ok: false, category, reason: `OpenRouter bez sufiksu ":free" wymaga płatnych środków — zablokowany w polityce kredytów promocyjnych.` };
+      }
     }
     if (category === COST_CATEGORIES.PROMO_CREDITS) {
       if (!opts.promoGovernor) {
@@ -476,13 +499,133 @@ export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_
   return { ok: true, category };
 }
 
-function parseRetryAfterMs(headerVal) {
-  if (!headerVal) return 60_000;
-  const sec = Number(headerVal);
-  if (Number.isFinite(sec) && sec > 0) return Math.min(15 * 60_000, Math.round(sec * 1000));
-  const at = Date.parse(headerVal);
-  if (Number.isFinite(at) && at > Date.now()) return Math.min(15 * 60_000, at - Date.now());
-  return 60_000;
+function parseGoDurationMs(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return null;
+  const re = /(\d+(?:\.\d+)?)(ms|h|m|s)/g;
+  let total = 0;
+  let matched = false;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    matched = true;
+    const val = Number(m[1]);
+    const unit = m[2];
+    if (!Number.isFinite(val)) continue;
+    if (unit === "h") total += val * 3_600_000;
+    else if (unit === "m") total += val * 60_000;
+    else if (unit === "s") total += val * 1000;
+    else if (unit === "ms") total += val;
+  }
+  return matched && total > 0 ? Math.round(total) : null;
+}
+
+function nextUtcMidnightMs(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 15);
+}
+
+function nextPacificMidnightMs(nowMs = Date.now()) {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles",
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(new Date(nowMs)).map((p) => [p.type, p.value]));
+    const h = Number(parts.hour || 0) % 24;
+    const m = Number(parts.minute || 0);
+    const s = Number(parts.second || 0);
+    const elapsedMs = ((h * 3600) + (m * 60) + s) * 1000;
+    const remainMs = Math.max(60_000, (24 * 3600 * 1000) - elapsedMs + 15_000);
+    return nowMs + remainMs;
+  } catch {
+    return nextUtcMidnightMs(nowMs);
+  }
+}
+
+/**
+ * Uniwersalny parser czasu odnowienia limitu (`429`) dla OpenRouter, Groq, Gemini, NVIDIA, Cloudflare i Cohere.
+ * Zwraca `{ waitMs, resetAtMs, resetAtIso, isDailyLimit, source }`.
+ */
+export function parseUniversalRateLimitResetMs({
+  providerId = "",
+  retryAfter = null,
+  resetHeader = null,
+  resetRequests = null,
+  resetTokens = null,
+  errorText = "",
+  nowMs = Date.now(),
+} = {}) {
+  const capMs = 26 * 3600_000;
+  const finish = (rawWaitMs, source, isDailyLimit = false) => {
+    const waitMs = Math.max(5_000, Math.min(capMs, Math.round(rawWaitMs)));
+    const resetAtMs = nowMs + waitMs;
+    return {
+      waitMs,
+      resetAtMs,
+      resetAtIso: new Date(resetAtMs).toISOString(),
+      isDailyLimit,
+      source,
+    };
+  };
+
+  // 1. Retry-After (sekundy lub data HTTP)
+  if (retryAfter !== null && retryAfter !== undefined && String(retryAfter).trim()) {
+    const raStr = String(retryAfter).trim();
+    const sec = Number(raStr);
+    if (Number.isFinite(sec) && sec > 0) return finish(sec * 1000, "retry-after-seconds", sec >= 3600);
+    const at = Date.parse(raStr);
+    if (Number.isFinite(at) && at > nowMs) return finish(at - nowMs, "retry-after-date", at - nowMs >= 3600_000);
+  }
+
+  // 2. X-RateLimit-Reset / -Requests / -Tokens (epoka ms, epoka s lub czas relatywny Go jak "2m59.56s")
+  for (const [srcName, rawVal] of [
+    ["x-ratelimit-reset", resetHeader],
+    ["x-ratelimit-reset-requests", resetRequests],
+    ["x-ratelimit-reset-tokens", resetTokens],
+  ]) {
+    if (rawVal === null || rawVal === undefined) continue;
+    const s = String(rawVal).trim();
+    if (!s) continue;
+    const num = Number(s);
+    if (Number.isFinite(num) && num > 0) {
+      if (num >= 1e12) {
+        if (num > nowMs) return finish(num - nowMs, `${srcName}-epoch-ms`, num - nowMs >= 3600_000);
+      } else if (num >= 1e9) {
+        const ms = num * 1000;
+        if (ms > nowMs) return finish(ms - nowMs, `${srcName}-epoch-s`, ms - nowMs >= 3600_000);
+      } else {
+        return finish(num * 1000, `${srcName}-seconds`, num >= 3600);
+      }
+    }
+    const goMs = parseGoDurationMs(s);
+    if (goMs) return finish(goMs, `${srcName}-duration`, goMs >= 3600_000);
+    const isoAt = Date.parse(s);
+    if (Number.isFinite(isoAt) && isoAt > nowMs) return finish(isoAt - nowMs, `${srcName}-date`, isoAt - nowMs >= 3600_000);
+  }
+
+  // 3. Treść błędu Gemini / API ("Please retry in 56.49s" / "retryDelay":"56s")
+  const msg = String(errorText || "");
+  if (msg) {
+    const retryInMatch = msg.match(/(?:retry\s+in|try\s+again\s+in|retryDelay["']?\s*[:=]\s*["']?)\s*([0-9hms.\s]{1,24})/i);
+    if (retryInMatch) {
+      const token = retryInMatch[1].trim().replace(/["'.,;]+$/, "");
+      const goMs = parseGoDurationMs(token);
+      if (goMs) return finish(goMs, "error-body-duration", goMs >= 3600_000);
+      const sec = Number(token);
+      if (Number.isFinite(sec) && sec > 0) return finish(sec * 1000, "error-body-seconds", sec >= 3600);
+    }
+    // 4. Limit dobowy (00:00 UTC dla OpenRouter/Cloudflare, północ PT dla Gemini)
+    if (/per[-_\s]?day|\brpd\b|daily\s+(?:limit|quota)|free-models-per-day|quota\s+exceeded.*day/i.test(msg)) {
+      const pid = String(providerId || "").toLowerCase();
+      const target = pid === "gemini" ? nextPacificMidnightMs(nowMs) : nextUtcMidnightMs(nowMs);
+      return finish(target - nowMs, pid === "gemini" ? "daily-reset-pt" : "daily-reset-utc", true);
+    }
+  }
+
+  return finish(60_000, "default-60s", false);
 }
 
 function escapeRawControlsInJsonStrings(input) {
@@ -654,7 +797,10 @@ function parseOpenAiResponse(data, tools = []) {
         };
       }).filter((t) => t.name)
     : [];
-  const cleanContent = typeof msg.content === "string" ? stripThinkingTags(msg.content) : "";
+  let cleanContent = typeof msg.content === "string" ? stripThinkingTags(msg.content) : "";
+  if (!cleanContent && !toolCalls.length && typeof msg.reasoning_content === "string" && msg.reasoning_content.trim()) {
+    cleanContent = stripThinkingTags(msg.reasoning_content);
+  }
   if (!toolCalls.length && cleanContent && tools.length) {
     toolCalls = extractInlineToolCallsFromText(cleanContent, tools);
   }
@@ -694,6 +840,9 @@ async function callOpenAiProtocol({ endpoint, apiKey, model, system, messages, t
     messages: oaiMessages,
     temperature: 0.15,
     max_tokens: 4096,
+    ...(/integrate\.api\.nvidia\.com/i.test(String(endpoint || "")) && /qwen4|nemotron-3/i.test(String(model || ""))
+      ? { chat_template_kwargs: { enable_thinking: false } }
+      : {}),
   };
   if (tools && tools.length) {
     body.tools = tools.map((t) => ({
@@ -721,9 +870,16 @@ async function callOpenAiProtocol({ endpoint, apiKey, model, system, messages, t
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || !data) {
-      const err = new Error(`${data?.error?.message || data?.message || "Błąd API"} (${res.status})`);
+      const errMsg = data?.error?.message || data?.message || "Błąd API";
+      const err = new Error(`${errMsg} (${res.status})`);
       err.status = res.status;
       err.retryAfter = res.headers.get("retry-after") || undefined;
+      err.rateLimitHeaders = {
+        reset: res.headers.get("x-ratelimit-reset") || data?.error?.metadata?.headers?.["X-RateLimit-Reset"] || null,
+        resetRequests: res.headers.get("x-ratelimit-reset-requests") || null,
+        resetTokens: res.headers.get("x-ratelimit-reset-tokens") || null,
+      };
+      err.rawErrorBody = errMsg;
       throw err;
     }
     return {
@@ -818,9 +974,11 @@ async function callGeminiProtocol({ endpoint, apiKey, model, system, messages, t
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || !data) {
-      const err = new Error(`${data?.error?.message || "Błąd Gemini API"} (${res.status})`);
+      const errMsg = data?.error?.message || "Błąd Gemini API";
+      const err = new Error(`${errMsg} (${res.status})`);
       err.status = res.status;
       err.retryAfter = res.headers.get("retry-after") || undefined;
+      err.rawErrorBody = JSON.stringify(data?.error || errMsg).slice(0, 600);
       throw err;
     }
     const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -949,7 +1107,10 @@ async function callOllamaProtocol({ endpoint, model, system, messages, tools, ha
           };
         }).filter((t) => t.name)
       : [];
-    const cleanContent = typeof msg.content === "string" ? stripThinkingTags(msg.content) : "";
+    let cleanContent = typeof msg.content === "string" ? stripThinkingTags(msg.content) : "";
+  if (!cleanContent && !toolCalls.length && typeof msg.reasoning_content === "string" && msg.reasoning_content.trim()) {
+    cleanContent = stripThinkingTags(msg.reasoning_content);
+  }
     if (!toolCalls.length && cleanContent && tools && tools.length) {
       toolCalls = extractInlineToolCallsFromText(cleanContent, tools);
     }
@@ -1226,14 +1387,88 @@ export function createProviderPool({
   const hardware = detectHardwareProfile();
   const registry = { ...FORGE_PROVIDERS, ...customProviders };
   const cooldownUntil = new Map(); // providerId -> timestamp
+  const deadModelUntil = new Map(); // `${providerId}/${model}` -> timestamp (TTL 6h)
   const authBlocked = new Set();
   const billingBlocked = new Set();
   const keyCursor = new Map(); // providerId -> round-robin index
   const rateLimitState = new Map(); // providerId -> ostatnie nagłówki limitów
+  const DEAD_MODEL_TTL_MS = 6 * 3600_000;
+  let openRouterFreeCache = { checkedAt: 0, models: [] };
   const modalBridge = createModalBridgeSession();
   let cloudflareNeurons = { dayUtc: new Date().toISOString().slice(0, 10), used: 0, limit: 10_000, softCap: 9_500 };
   let ollamaProbeCache = { checkedAt: 0, online: false, models: [], url: ollamaUrl || env.OLLAMA_URL || "http://127.0.0.1:11434" };
   let modalStatusCache = { checkedAt: 0, result: null };
+
+  function isModelDead(providerId, modelId) {
+    const k = `${providerId}/${modelId}`;
+    const until = deadModelUntil.get(k);
+    if (!until) return false;
+    if (Date.now() >= until) {
+      deadModelUntil.delete(k);
+      return false;
+    }
+    return true;
+  }
+
+  function markModelDead(providerId, modelId, ttlMs = DEAD_MODEL_TTL_MS) {
+    if (!providerId || !modelId) return;
+    deadModelUntil.set(`${providerId}/${modelId}`, Date.now() + ttlMs);
+  }
+
+  async function refreshOpenRouterFreeModels(force = false) {
+    if (process.env.VITEST && !force) return openRouterFreeCache.models;
+    if (!force && openRouterFreeCache.models.length > 0 && Date.now() - openRouterFreeCache.checkedAt < 30 * 60_000) {
+      return openRouterFreeCache.models;
+    }
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return openRouterFreeCache.models;
+      const data = await res.json().catch(() => null);
+      const list = Array.isArray(data?.data) ? data.data : [];
+      const freeIds = [];
+      const preferredRe = /glm-5|intellect-4|gemma-4|coder|qwen|deepseek|nemotron-3|toolcall|llama/i;
+      const skipRe = /lyria|tts|whisper|audio|music|image|embed/i;
+      for (const m of list) {
+        const id = String(m?.id || "").trim();
+        if (!id || skipRe.test(id)) continue;
+        const isFree = /:free$/i.test(id) || id === "openrouter/free";
+        if (!isFree) continue;
+        if (!freeIds.includes(id)) freeIds.push(id);
+      }
+      freeIds.sort((a, b) => {
+        const pa = preferredRe.test(a) ? 0 : 1;
+        const pb = preferredRe.test(b) ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        if (a === "openrouter/free") return 1;
+        if (b === "openrouter/free") return -1;
+        return a.localeCompare(b);
+      });
+      if (freeIds.length > 0) {
+        openRouterFreeCache = { checkedAt: Date.now(), models: freeIds };
+      }
+    } catch { /* zachowaj poprzedni cache */ }
+    return openRouterFreeCache.models;
+  }
+
+  function getModelCandidatesForProvider(spec, preferredModel, role) {
+    const out = [];
+    const seen = new Set();
+    const push = (m) => {
+      const clean = String(m || "").trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      out.push(clean);
+    };
+    push(preferredModel);
+    for (const fm of spec.fallbackModels || []) push(fm);
+    if (spec.id === "openrouter") {
+      for (const dm of openRouterFreeCache.models || []) push(dm);
+      push("openrouter/free");
+    }
+    const roleModel = spec.roleModels?.[role] || spec.roleModels?.developer;
+    push(roleModel);
+    return out;
+  }
 
   function syncCloudflareDay() {
     const today = new Date().toISOString().slice(0, 10);
@@ -1252,29 +1487,40 @@ export function createProviderPool({
     return !allow.includes(String(spec.id || "").toLowerCase());
   }
 
-  function splitKeyPool(raw) {
-    return String(raw || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+  function splitKeyPool(raw, providerId = "") {
+    const seen = new Set();
+    const out = [];
+    for (const part of String(raw || "").split(/[\s,;]+/)) {
+      const s = part.trim().replace(/^["']|["']$/g, "");
+      if (!s) continue;
+      // Nigdy nie akceptuj uchwytów sejfu Electrona ani sentinela zero-key jako surowego klucza API!
+      if (s.startsWith("__jarvis_main_vault__:") || s === "__jarvis_zero_key__") continue;
+      // Odrzuć sklejone klucze NVIDIA (powyżej 95 znaków — poprawne mają ok. 70 znaków).
+      if (providerId === "nvidia" && s.length > 95) continue;
+      if (!seen.has(s)) {
+        seen.add(s);
+        out.push(s);
+      }
+    }
+    return out;
   }
 
   function resolveKeyPool(spec, overrideKeys = {}) {
     if (!spec.requiresKey) return ["local"];
     const direct = overrideKeys?.[spec.id];
     if (typeof direct === "string" && direct.trim()) {
-      const p = splitKeyPool(direct);
+      const p = splitKeyPool(direct, spec.id);
       if (p.length) return p;
     }
     const init = runtimeKeys?.[spec.id];
     if (typeof init === "string" && init.trim()) {
-      const p = splitKeyPool(init);
+      const p = splitKeyPool(init, spec.id);
       if (p.length) return p;
     }
     for (const envName of spec.envKeys || []) {
       const v = env?.[envName];
       if (typeof v === "string" && v.trim()) {
-        const p = splitKeyPool(v);
+        const p = splitKeyPool(v, spec.id);
         if (p.length) return p;
       }
     }
@@ -1759,22 +2005,66 @@ export function createProviderPool({
 
       try {
         let activeModel = cand.model;
+        if (isModelDead(cand.provider, activeModel)) {
+          const aliveAlt = getModelCandidatesForProvider(cand.spec, activeModel, role)
+            .find((m) => !isModelDead(cand.provider, m) && isAllowedByCostPolicy(cand.spec, m, costPolicy, { promoBudget, promoGovernor }).ok);
+          if (aliveAlt) activeModel = aliveAlt;
+        }
+        const triedModels = new Set([activeModel]);
+        let deadRetries = 0;
+        let transientModelRetryUsed = false;
         let reply;
-        try {
-          reply = await executeSingle(activeModel, cand.apiKey);
-        } catch (firstErr) {
-          const firstStatus = Number(firstErr?.status || 0);
-          // 410 Gone: automatyczny jednorazowy remap na aktualny model katalogowy dla danej roli
-          const catalogModel = cand.spec.roleModels?.[role] || cand.spec.roleModels?.developer;
-          if (firstStatus === 410 && catalogModel && catalogModel !== activeModel) {
-            activeModel = catalogModel;
+        for (;;) {
+          try {
             reply = await executeSingle(activeModel, cand.apiKey);
-          } else if (firstStatus === 429 && Array.isArray(cand.keyPool) && cand.keyPool.length > 1) {
-            // 429 z pulą wielu kluczy: spróbuj kolejnego klucza tego samego dostawcy przed cooldownem
-            const altKey = cand.keyPool.find((k) => k !== cand.apiKey);
-            if (!altKey) throw firstErr;
-            reply = await executeSingle(activeModel, altKey);
-          } else {
+            break;
+          } catch (firstErr) {
+            const firstStatus = Number(firstErr?.status || 0);
+            const firstMsg = String(firstErr?.message || "");
+            const isDeadModelErr =
+              firstStatus === 404 ||
+              firstStatus === 410 ||
+              /unavailable for free|no endpoints found|model_not_found|does not exist|not a valid model|retired/i.test(firstMsg);
+            const isTransientModelErr =
+              firstStatus === 502 ||
+              firstStatus === 503 ||
+              firstStatus === 504 ||
+              /experiencing high demand|overloaded|temporarily unavailable/i.test(firstMsg);
+
+            if (isDeadModelErr) {
+              markModelDead(cand.provider, activeModel);
+              if (cand.provider === "openrouter" && deadRetries === 0) {
+                await refreshOpenRouterFreeModels(false).catch(() => []);
+              }
+              if (deadRetries < 3) {
+                const nextAlt = getModelCandidatesForProvider(cand.spec, activeModel, role)
+                  .find((m) => !triedModels.has(m) && !isModelDead(cand.provider, m) && isAllowedByCostPolicy(cand.spec, m, costPolicy, { promoBudget, promoGovernor }).ok);
+                if (nextAlt) {
+                  deadRetries += 1;
+                  triedModels.add(nextAlt);
+                  activeModel = nextAlt;
+                  continue;
+                }
+              }
+              throw firstErr;
+            }
+            if (isTransientModelErr && !transientModelRetryUsed) {
+              const nextAlt = getModelCandidatesForProvider(cand.spec, activeModel, role)
+                .find((m) => !triedModels.has(m) && !isModelDead(cand.provider, m) && isAllowedByCostPolicy(cand.spec, m, costPolicy, { promoBudget, promoGovernor }).ok);
+              if (nextAlt) {
+                transientModelRetryUsed = true;
+                triedModels.add(nextAlt);
+                activeModel = nextAlt;
+                continue;
+              }
+            }
+            if (firstStatus === 429 && Array.isArray(cand.keyPool) && cand.keyPool.length > 1) {
+              // 429 z pulą wielu kluczy: spróbuj kolejnego klucza tego samego dostawcy przed cooldownem
+              const altKey = cand.keyPool.find((k) => k !== cand.apiKey);
+              if (!altKey) throw firstErr;
+              reply = await executeSingle(activeModel, altKey);
+              break;
+            }
             throw firstErr;
           }
         }
@@ -1834,7 +2124,22 @@ export function createProviderPool({
         const status = Number(e?.status || 0);
         const rateLimited = status === 429;
         if (rateLimited) {
-          cooldownUntil.set(cand.provider, Date.now() + parseRetryAfterMs(e?.retryAfter));
+          const resetInfo = parseUniversalRateLimitResetMs({
+            providerId: cand.provider,
+            retryAfter: e?.retryAfter,
+            resetHeader: e?.rateLimitHeaders?.reset,
+            resetRequests: e?.rateLimitHeaders?.resetRequests,
+            resetTokens: e?.rateLimitHeaders?.resetTokens,
+            errorText: `${e?.rawErrorBody || ""} ${e?.message || ""}`,
+          });
+          cooldownUntil.set(cand.provider, resetInfo.resetAtMs);
+          rateLimitState.set(cand.provider, {
+            ...(rateLimitState.get(cand.provider) || {}),
+            quotaResetAt: resetInfo.resetAtIso,
+            isDailyLimit: resetInfo.isDailyLimit,
+            resetSource: resetInfo.source,
+            updatedAt: new Date().toISOString(),
+          });
         } else if (status === 401 || status === 403) {
           authBlocked.add(cand.provider);
         } else if (status === 402) {
@@ -1877,10 +2182,59 @@ export function createProviderPool({
     };
   }
 
+  function getQuotaRenewalStatus({
+    costPolicy = "zero_cost",
+    repoPrivacyPolicy = "eea_safe_free",
+    privacyAllowlist = [],
+    overrideKeys = {},
+  } = {}) {
+    const now = Date.now();
+    const readyProviders = [];
+    const cooldownProviders = [];
+    let earliestResetMs = null;
+
+    for (const spec of Object.values(registry)) {
+      if (spec.deprecated) continue;
+      if (isBlockedByRepoPrivacy(spec, repoPrivacyPolicy, privacyAllowlist)) continue;
+      const defaultModel = spec.roleModels?.developer || "default";
+      const pol = isAllowedByCostPolicy(spec, defaultModel, costPolicy);
+      if (!pol.ok) continue;
+      if (spec.id === "ollama") {
+        if (ollamaProbeCache.online && ollamaProbeCache.models.length > 0) readyProviders.push(spec.id);
+        continue;
+      }
+      const keyPool = resolveKeyPool(spec, overrideKeys);
+      if (!keyPool.length) continue;
+      if (authBlocked.has(spec.id) || billingBlocked.has(spec.id)) continue;
+      const until = cooldownUntil.get(spec.id) || 0;
+      if (until > now) {
+        cooldownProviders.push({
+          id: spec.id,
+          resetAtIso: new Date(until).toISOString(),
+          remainingSec: Math.max(1, Math.ceil((until - now) / 1000)),
+          reason: rateLimitState.get(spec.id)?.isDailyLimit ? "limit dzienny (RPD)" : "cooldown / limit RPM",
+        });
+        if (earliestResetMs === null || until < earliestResetMs) earliestResetMs = until;
+      } else {
+        readyProviders.push(spec.id);
+      }
+    }
+
+    return {
+      anyReadyNow: readyProviders.length > 0,
+      readyProviders,
+      earliestResetMs,
+      earliestResetIso: earliestResetMs ? new Date(earliestResetMs).toISOString() : null,
+      cooldownProviders: cooldownProviders.sort((a, b) => a.remainingSec - b.remainingSec),
+    };
+  }
+
   return {
     hardware,
     probeOllama,
     probeModal,
+    refreshOpenRouterFreeModels,
+    getQuotaRenewalStatus,
     getProviderMatrix,
     selectCandidatesForRole,
     invokeForRole,

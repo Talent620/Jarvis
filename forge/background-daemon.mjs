@@ -47,6 +47,7 @@ export function createBackgroundForgeDaemon({
   defaultRepoRoot,
   getRuntimeKeys = () => ({}),
   harnessRunner = runCliHarness,
+  freeMeshRunner = null,
   onEvent = null,
 } = {}) {
   const jobs = new Map(); // jobId -> job state
@@ -155,18 +156,26 @@ export function createBackgroundForgeDaemon({
           pushJobEvent(job, "status", `Uruchamiam silnik: ${eng}`);
         }
 
-        const res = await harnessRunner({
-          harnessId: eng,
-          prompt: fullPrompt,
-          repoRoot: job.worktree.worktreePath,
-          mode: "write",
-          effort: job.effort,
-          agyModel: (eng === "antigravity" || eng === "claude_ultra") && job.agyModel ? job.agyModel : undefined,
-          runtimeKeys: getRuntimeKeys(),
-          timeoutMs: job.timeoutMs,
-          isolateInWorktree: false, // już jesteśmy w dedykowanym worktree zadania!
-          onStreamEvent: (ev) => pushJobEvent(job, ev.kind || "text", ev.summary || ""),
-        });
+        const res = eng === "forge_free_mesh" && typeof freeMeshRunner === "function"
+          ? await freeMeshRunner({
+              goal: fullPrompt,
+              worktreePath: job.worktree.worktreePath,
+              repoRoot: job.worktree.worktreePath,
+              timeoutMs: job.timeoutMs,
+              onEvent: (ev) => pushJobEvent(job, ev?.type || "status", ev?.actionLabel || ev?.summary || ""),
+            })
+          : await harnessRunner({
+              harnessId: eng,
+              prompt: fullPrompt,
+              repoRoot: job.worktree.worktreePath,
+              mode: "write",
+              effort: job.effort,
+              agyModel: (eng === "antigravity" || eng === "claude_ultra") && job.agyModel ? job.agyModel : undefined,
+              runtimeKeys: getRuntimeKeys(),
+              timeoutMs: job.timeoutMs,
+              isolateInWorktree: false, // już jesteśmy w dedykowanym worktree zadania!
+              onStreamEvent: (ev) => pushJobEvent(job, ev.kind || "text", ev.summary || ""),
+            });
 
         job.attempts.push({
           engine: eng,
@@ -322,6 +331,7 @@ export function createBackgroundForgeDaemon({
 
   return {
     enqueue,
+    enqueueJob: enqueue,
     listJobs,
     applyJob,
     discardJob,

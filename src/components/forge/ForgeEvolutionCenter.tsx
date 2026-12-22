@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { CheckCircle2, RefreshCw, ShieldAlert, Sparkles, Wrench, XCircle } from "lucide-react";
-import type { ForgeDaemonJob, ForgeDailyImproverFinding, ForgeDailyImproverStatus } from "../../lib/forgeClient";
+import type { ForgeDaemonJob, ForgeDailyImproverFinding, ForgeDailyImproverStatus, ForgeNonstopQueueStatus } from "../../lib/forgeClient";
 import type {
   CapabilityGapRecord,
   ForgeBacklogRecord,
@@ -36,6 +36,10 @@ export interface ForgeEvolutionCenterProps {
   onRunDailyImprover?: () => void;
   onToggleDailyImprover?: (enabled: boolean) => void;
   onQueueDailyFinding?: (finding: ForgeDailyImproverFinding) => void;
+  nonstopQueueStatus?: ForgeNonstopQueueStatus | null;
+  onToggleNonstopQueue?: (enabled: boolean) => void;
+  onToggleNonstopAutoApply?: (autoApply: boolean) => void;
+  onTriggerNonstopTick?: () => void;
 }
 
 export default function ForgeEvolutionCenter({
@@ -61,6 +65,10 @@ export default function ForgeEvolutionCenter({
   onRunDailyImprover,
   onToggleDailyImprover,
   onQueueDailyFinding,
+  nonstopQueueStatus,
+  onToggleNonstopQueue,
+  onToggleNonstopAutoApply,
+  onTriggerNonstopTick,
 }: ForgeEvolutionCenterProps) {
   const [expandedSnapId, setExpandedSnapId] = useState<number | null>(null);
 
@@ -390,6 +398,56 @@ export default function ForgeEvolutionCenter({
       )}
       {evolutionTab === "daily_free" && (
         <div className="ots-bento-grid" data-testid="ots-daily-free-panel">
+          {nonstopQueueStatus && (
+            <div className="ots-bento-item" data-testid="ots-nonstop-summary">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div>
+                  <strong style={{ fontSize: 13.5 }}>Kolejka 24/7 nad JARVIS-em (0,00 PLN · Epoka #{nonstopQueueStatus.epoch ?? 1})</strong>
+                  <div className="muted ots-tabular" style={{ fontSize: 12 }}>
+                    Ukończono: {nonstopQueueStatus.counts?.completed ?? 0}/{nonstopQueueStatus.counts?.total ?? 120}
+                    {" · "}W kolejce: {nonstopQueueStatus.counts?.pending ?? 0}
+                    {" · "}Gotowe w Worktree: {nonstopQueueStatus.counts?.readyToApply ?? 0}
+                    {nonstopQueueStatus.nextQuotaResumeAt ? ` · Auto-wznowienie: ${new Date(nonstopQueueStatus.nextQuotaResumeAt).toLocaleTimeString("pl-PL")}` : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {onToggleNonstopQueue && (
+                    <button
+                      type="button"
+                      className={`fmf-btn${nonstopQueueStatus.config?.enabled ? " fmf-btn-primary" : ""}`}
+                      style={{ minHeight: 44, fontSize: 12 }}
+                      onClick={() => onToggleNonstopQueue(!(nonstopQueueStatus.config?.enabled ?? true))}
+                    >
+                      {nonstopQueueStatus.config?.enabled ? "⏸ Wyłącz (zachowaj limity)" : "▶ Włącz 24/7"}
+                    </button>
+                  )}
+                  {onToggleNonstopAutoApply && (
+                    <button
+                      type="button"
+                      className="fmf-btn"
+                      style={{ minHeight: 44, fontSize: 12 }}
+                      onClick={() => onToggleNonstopAutoApply(!(nonstopQueueStatus.config?.autoApplyVerified ?? true))}
+                    >
+                      Auto-wdrażanie: {nonstopQueueStatus.config?.autoApplyVerified ? "WŁ." : "WYŁ."}
+                    </button>
+                  )}
+                  {onTriggerNonstopTick && (
+                    <button
+                      type="button"
+                      className="fmf-btn"
+                      style={{ minHeight: 44, fontSize: 12 }}
+                      onClick={onTriggerNonstopTick}
+                    >
+                      ▶ Następne zadanie
+                    </button>
+                  )}
+                </div>
+              </div>
+              {nonstopQueueStatus.lastSummary && (
+                <div className="muted" style={{ fontSize: 12 }}>{nonstopQueueStatus.lastSummary}</div>
+              )}
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               <strong style={{ fontSize: 13.5 }}>Codzienny Ulepszacz (Darmowe Limity · 0,00 PLN)</strong>
