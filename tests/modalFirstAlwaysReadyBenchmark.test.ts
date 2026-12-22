@@ -713,6 +713,13 @@ describe("Cinema-Duplex: backchannel nie przerywa wypowiedzi AI", () => {
     expect(classifyBargeInIntent("cofnij")).toBe("HARD_BARGE_IN");
   });
 
+  it("twarde komendy z wielkimi literami i białymi znakami są klasyfikowane jako HARD_BARGE_IN", () => {
+    expect(classifyBargeInIntent("STOP")).toBe("HARD_BARGE_IN");
+    expect(classifyBargeInIntent("  czekaj  ")).toBe("HARD_BARGE_IN");
+    expect(classifyBargeInIntent("Cofnij")).toBe("HARD_BARGE_IN");
+    expect(classifyBargeInIntent("\tstop\n")).toBe("HARD_BARGE_IN");
+  });
+
   it("merytoryczna wypowiedź użytkownika jest HARD_BARGE_IN", () => {
     expect(classifyBargeInIntent("zmień kolor tła na niebieski")).toBe("HARD_BARGE_IN");
   });
