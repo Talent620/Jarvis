@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createProviderPool,
   FORGE_PROVIDERS,
@@ -37,5 +37,22 @@ describe("Odporność routera darmowych modeli i limitów 0,00 PLN", () => {
     // Modele z :free powinny przejść
     expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "google/gemma-3-27b-it:free", "zero_cost").ok).toBe(true);
     expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "meta-llama/llama-3.3-70b-instruct:free", "zero_cost").ok).toBe(true);
+  });
+
+  it("odrzuca płatny model OpenRouter mimo obecności klucza API w środowisku (vi.stubEnv)", () => {
+    // Symuluj obecność klucza OpenRouter w zmiennych środowiskowych
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-test-key-12345"); // secret-scan-allow
+
+    // Nawet przy dostępnym kluczu, polityka zero_cost musi odrzucić płatny model bez :free
+    const result = isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "openai/gpt-4o", "zero_cost");
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("zero_cost");
+
+    // Model darmowy z :free nadal powinien przejść
+    const freeResult = isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "google/gemma-3-27b-it:free", "zero_cost");
+    expect(freeResult.ok).toBe(true);
+
+    // Przywróć czyste środowisko
+    vi.unstubAllEnvs();
   });
 });
