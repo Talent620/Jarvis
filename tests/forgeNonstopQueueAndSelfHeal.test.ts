@@ -16,6 +16,8 @@ import {
   MONTH_LONG_PROMPT_CATALOG,
 } from "../forge/nonstop-autonomous-queue.mjs";
 import { createIsolatedWorktree, cleanupWorktree } from "../forge/worktree.mjs";
+import { createExperienceMemory } from "../forge/memory.mjs";
+import { diagnoseFailureForRetry, runSupervisorReviewCycle } from "../forge/supervisor-critic.mjs";
 import { isProviderAllowedForZeroCost, remapRetiredModel } from "../forge/daily-free-improver.mjs";
 import { createForgeWorkspace, evaluateCommandPolicy } from "../forge/workspace.mjs";
 import { createForgeServer } from "../forge/server.mjs";
@@ -526,6 +528,95 @@ describe("Forge 10.5 — Nowe narzędzia ACI, modele free (SiliconFlow/Nemotron 
       fs.rmSync(repo, { recursive: true, force: true });
       fs.rmSync(runtimeDir, { recursive: true, force: true });
       fs.rmSync(tmpEnvDir, { recursive: true, force: true });
+    }
+  });
+
+  it("Forge 12.0: pamięć kognitywna łączy fakty, profile plików, Nadzorca dopisuje bezpieczne zadania, a /api/health naprawia connection.json", async () => {
+    const repo = makeTempGitRepo({
+      "src/demo.ts": "export const ok = true;\n",
+      "tests/demo.test.ts": "import { it, expect } from 'vitest'; it('ok', () => expect(true).toBe(true));\n",
+    });
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-v12-rt-"));
+    const srv = createForgeServer({ defaultRepoRoot: repo, port: 0, runtimeDir });
+    try {
+      const mem = createExperienceMemory(repo);
+      mem.recordFactLink({
+        subject: "src/demo.ts",
+        relation: "wymaga_es2019",
+        object: "zero lookbehind",
+        files: ["src/demo.ts"],
+      });
+      mem.updateFileProfile("src/demo.ts", {
+        passed: true,
+        testFiles: ["tests/demo.test.ts"],
+      });
+      const brief = mem.synthesizeCognitiveBrief({ goal: "demo es2019", files: ["src/demo.ts"] });
+      expect(brief.facts.length).toBeGreaterThanOrEqual(2);
+      expect(brief.fileProfiles.length).toBe(1);
+      expect(fs.existsSync(mem.digestPath)).toBe(true);
+      const md = fs.readFileSync(mem.digestPath, "utf8");
+      expect(md).toContain("Pamięć Kognitywna");
+      expect(md).toContain("src/demo.ts");
+
+      const retryDiag = diagnoseFailureForRetry({
+        task: { title: "Test demo", targetFiles: ["src/demo.ts"], verifyTestFile: "tests/demo.test.ts" },
+        stage: "verify",
+        errorOutput: "no-files-modified",
+        changedFiles: [],
+        memory: mem,
+      });
+      expect(retryDiag).toContain("edit_file");
+      expect(retryDiag).toContain("tests/demo.test.ts");
+
+      const enqueued: Array<{ title: string }> = [];
+      const fakePool = {
+        invokeForRole: async () => ({
+          provider: "nvidia",
+          model: "nvidia/nemotron-3-ultra-550b-a55b",
+          content: JSON.stringify({
+            coherenceScore: 91,
+            verdictPl: "Architektura spójna.",
+            facts: [{ subject: "src/demo.ts", relation: "powiazany_z", object: "tests/demo.test.ts", files: ["src/demo.ts"] }],
+            lessons: [],
+            imperfections: [
+              { title: "Zablokowana ścieżka", prompt: "nie rób", targetFiles: [".env"], verifyTestFile: "tests/demo.test.ts" },
+              { title: "Dodaj test brzegowy", prompt: "Sprawdź przypadek null w demo.ts", targetFiles: ["src/demo.ts"], verifyTestFile: "tests/demo.test.ts" },
+            ],
+          }),
+        }),
+      };
+      const supReport = await runSupervisorReviewCycle({
+        repoRoot: repo,
+        providerPool: fakePool,
+        memory: mem,
+        recentTasks: [{ id: "t1", title: "Demo", status: "COMPLETED", changedFiles: ["src/demo.ts"], verifyTestFile: "tests/demo.test.ts" }],
+        enqueueTaskFn: (payload: { title: string }) => {
+          enqueued.push(payload);
+          return { ok: true, task: { id: "sup_1", title: payload.title } };
+        },
+      });
+      expect(supReport.usedLlm).toBe(true);
+      expect(supReport.coherenceScore).toBe(91);
+      expect(enqueued.length).toBe(1);
+      expect(enqueued[0].title).toContain("Dodaj test brzegowy");
+
+      // Telemetria limitów i samonaprawa connection.json
+      const tel = srv.pool.getQuotaTelemetry({ costPolicy: "zero_cost" });
+      expect(Array.isArray(tel)).toBe(true);
+      expect(tel.some((x: { id: string }) => x.id === "nvidia")).toBe(true);
+
+      const { url } = await srv.start();
+      const connPath = path.join(runtimeDir, "connection.json");
+      expect(fs.existsSync(connPath)).toBe(true);
+      fs.unlinkSync(connPath);
+      expect(fs.existsSync(connPath)).toBe(false);
+      const hRes = await fetch(`${url}/api/health`);
+      expect(hRes.status).toBe(200);
+      expect(fs.existsSync(connPath)).toBe(true);
+    } finally {
+      await srv.close();
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
 });

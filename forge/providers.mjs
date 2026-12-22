@@ -1421,6 +1421,26 @@ export function createProviderPool({
   const billingBlocked = new Set();
   const keyCursor = new Map(); // providerId -> round-robin index
   const rateLimitState = new Map(); // providerId -> ostatnie nagłówki limitów
+  const sessionUsage = new Map(); // providerId -> { calls, successes, rateLimits, tokensIn, tokensOut, lastModel, lastCallAt }
+  const bumpSessionUsage = (providerId, { ok = true, rateLimited = false, tokensIn = 0, tokensOut = 0, model = null } = {}) => {
+    const cur = sessionUsage.get(providerId) || {
+      calls: 0,
+      successes: 0,
+      rateLimits: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      lastModel: null,
+      lastCallAt: null,
+    };
+    cur.calls += 1;
+    if (ok) cur.successes += 1;
+    if (rateLimited) cur.rateLimits += 1;
+    cur.tokensIn += Number(tokensIn || 0);
+    cur.tokensOut += Number(tokensOut || 0);
+    if (model) cur.lastModel = model;
+    cur.lastCallAt = new Date().toISOString();
+    sessionUsage.set(providerId, cur);
+  };
   const DEAD_MODEL_TTL_MS = 6 * 3600_000;
   let openRouterFreeCache = { checkedAt: 0, models: [] };
   const modalBridge = createModalBridgeSession();
@@ -2098,6 +2118,12 @@ export function createProviderPool({
           }
         }
         const latencyMs = Date.now() - t0;
+        bumpSessionUsage(cand.provider, {
+          ok: true,
+          tokensIn: reply?.usage?.inputTokens || 0,
+          tokensOut: reply?.usage?.outputTokens || 0,
+          model: activeModel,
+        });
         if (reply?.rateLimitHeaders) {
           rateLimitState.set(cand.provider, { ...reply.rateLimitHeaders, updatedAt: new Date().toISOString() });
         }
@@ -2152,6 +2178,7 @@ export function createProviderPool({
         }
         const status = Number(e?.status || 0);
         const rateLimited = status === 429;
+        bumpSessionUsage(cand.provider, { ok: false, rateLimited, model: cand.model || null });
         if (rateLimited) {
           const resetInfo = parseUniversalRateLimitResetMs({
             providerId: cand.provider,
@@ -2359,12 +2386,94 @@ export function createProviderPool({
     return { ok: true, providerId: pid, keyPoolSize: poolCount };
   }
 
+  function getResetWindowLabelPl(providerId, keyPoolSize = 1) {
+    const pid = String(providerId || "").toLowerCase();
+    if (pid === "nvidia") return `Okno odnawia się na bieżąco co 60 s (~${Math.max(1, keyPoolSize) * 40} req/min dla ×${Math.max(1, keyPoolSize)})`;
+    if (pid === "cohere") return "Okno Trial odnawia się co 60 s (limit miesięczny ok. 1000 req)";
+    if (pid === "groq") return "Limity RPM co 60 s · reset dzienny (RPD) o 01:00 PL (00:00 UTC)";
+    if (pid === "openrouter") return "Limity RPM co 60 s · reset dzienny :free o 01:00 PL (00:00 UTC)";
+    if (pid === "gemini") return "Limity RPM co 60 s · reset dzienny RPD o 09:00 PL (00:00 PT)";
+    if (pid === "cloudflare") return "10 000 Neurons dziennie · reset o 01:00 PL (00:00 UTC)";
+    if (pid === "siliconflow") return "Okno darmowe odnawia się co 60 s";
+    if (pid === "ollama") return "Brak limitu (lokalnie / LAN, 0,00 PLN)";
+    return "Okno limitów odnawia się automatycznie";
+  }
+
+  function getQuotaTelemetry({
+    costPolicy = "zero_cost",
+    repoPrivacyPolicy = "eea_safe_free",
+    privacyAllowlist = [],
+    overrideKeys = {},
+  } = {}) {
+    const now = Date.now();
+    const watchIds = ["nvidia", "cohere", "gemini", "groq", "openrouter", "siliconflow", "cloudflare", "ollama"];
+    const out = [];
+    for (const id of watchIds) {
+      const spec = registry[id];
+      if (!spec || spec.deprecated) continue;
+      if (isBlockedByRepoPrivacy(spec, repoPrivacyPolicy, privacyAllowlist)) continue;
+      const defaultModel = spec.roleModels?.developer || "default";
+      if (!isAllowedByCostPolicy(spec, defaultModel, costPolicy).ok) continue;
+      const keyPool = spec.id === "ollama" ? [] : resolveKeyPool(spec, overrideKeys);
+      const hasKey = spec.id === "ollama"
+        ? (ollamaProbeCache.online && ollamaProbeCache.models.length > 0)
+        : keyPool.length > 0;
+      const rl = rateLimitState.get(spec.id) || {};
+      const usage = sessionUsage.get(spec.id) || { calls: 0, successes: 0, rateLimits: 0, tokensIn: 0, tokensOut: 0, lastModel: null, lastCallAt: null };
+      const until = cooldownUntil.get(spec.id) || 0;
+      const cooldownRemainingSec = until > now ? Math.max(1, Math.ceil((until - now) / 1000)) : 0;
+
+      let status = "not_configured";
+      if (spec.id === "ollama") {
+        status = hasKey ? "ready" : "not_configured";
+      } else if (billingBlocked.has(spec.id)) {
+        status = "billing_quarantine";
+      } else if (authBlocked.has(spec.id)) {
+        status = "auth_error";
+      } else if (hasKey) {
+        status = cooldownRemainingSec > 0 ? "cooldown" : "ready";
+      }
+
+      const toNumOrNull = (v) => {
+        if (v === undefined || v === null || v === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
+      const cfDay = spec.id === "cloudflare" ? syncCloudflareDay() : null;
+
+      out.push({
+        id: spec.id,
+        label: spec.label,
+        status,
+        hasKey,
+        keyPoolSize: spec.id === "ollama" ? (ollamaProbeCache.models?.length || 0) : keyPool.length,
+        remainingRequests: toNumOrNull(rl.remainingRequests),
+        limitRequests: toNumOrNull(rl.limitRequests),
+        remainingTokens: toNumOrNull(rl.remainingTokens),
+        limitTokens: toNumOrNull(rl.limitTokens),
+        cloudflareNeurons: cfDay ? { used: cfDay.used, limit: cfDay.limit, remaining: Math.max(0, cfDay.limit - cfDay.used) } : null,
+        sessionCalls: usage.calls,
+        sessionSuccesses: usage.successes,
+        sessionRateLimits: usage.rateLimits,
+        sessionTokens: usage.tokensIn + usage.tokensOut,
+        lastModel: usage.lastModel,
+        lastCallAt: usage.lastCallAt,
+        cooldownRemainingSec,
+        resetAtIso: cooldownRemainingSec > 0 ? new Date(until).toISOString() : (rl.quotaResetAt || null),
+        isDailyLimit: Boolean(rl.isDailyLimit),
+        resetWindowLabelPl: getResetWindowLabelPl(spec.id, keyPool.length),
+      });
+    }
+    return out;
+  }
+
   return {
     hardware,
     probeOllama,
     probeModal,
     refreshOpenRouterFreeModels,
     getQuotaRenewalStatus,
+    getQuotaTelemetry,
     getOllamaConfig,
     updateOllamaConfig,
     setRuntimeKey,

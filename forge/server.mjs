@@ -267,6 +267,18 @@ export function createForgeServer({
   };
   const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
   const sseClients = new Set(); // { res, runId, keepAlive }
+  const writeRuntimeConnectionFile = (actualPort) => {
+    if (!runtimeDir || !actualPort) return;
+    try {
+      atomicWriteFile(
+        path.join(runtimeDir, "connection.json"),
+        JSON.stringify({ url: `http://${host}:${actualPort}`, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2) + "\n",
+        { mode: 0o600 },
+      );
+    } catch { /* ignore transient fs error */ }
+  };
+
+  const sharedMemory = createExperienceMemory(rootDefault);
   const freeMeshRunner = async ({ goal, worktreePath, timeoutMs = 210_000, task = null, onEvent = null }) => {
     try {
       const targetedVerify = task?.verifyTestFile
@@ -275,13 +287,15 @@ export function createForgeServer({
       const resRun = await executeForgeRun({
         goal,
         repoRoot: worktreePath,
+        storageDir: path.join(rootDefault, ".jarvis-forge"),
+        targetFiles: Array.isArray(task?.targetFiles) ? task.targetFiles : [],
         providerPool: pool,
         costPolicy: "zero_cost",
         useWorktree: false,
         adaptive: true,
         leanSimple: true,
         maxIterations: 20,
-        maxRepairCycles: 2,
+        maxRepairCycles: 1,
         maxDurationMs: Math.min(240_000, Math.max(30_000, Number(timeoutMs) || 210_000)),
         verifyCommands: targetedVerify,
         onEvent: (ev) => onEvent?.(ev),
@@ -322,6 +336,7 @@ export function createForgeServer({
   const nonstopQueue = createNonstopAutonomousQueue({
     repoRoot: rootDefault,
     providerPool: pool,
+    memory: sharedMemory,
     freeMeshRunner,
     hasUserActiveRun: () => activeRuns.size > 0,
     autoStartScheduler: !process.env.VITEST && !injectedPool,
@@ -394,6 +409,14 @@ export function createForgeServer({
     }
 
     if (req.method === "GET" && pathname === "/api/health") {
+      if (runtimeDir && server.listening) {
+        const connPath = path.join(runtimeDir, "connection.json");
+        if (!fs.existsSync(connPath)) {
+          const addr = server.address();
+          const curPort = typeof addr === "object" && addr ? addr.port : port;
+          writeRuntimeConnectionFile(curPort);
+        }
+      }
       const store = createForgeStore(rootDefault);
       const mem = createExperienceMemory(rootDefault).getSnapshot();
       sendJson(req, res, 200, {
@@ -406,6 +429,8 @@ export function createForgeServer({
         storedRuns: store.listRuns(50).length,
         lessonsCount: mem.lessons.length,
         decisionsCount: mem.decisions.length,
+        factsCount: Array.isArray(mem.facts) ? mem.facts.length : 0,
+        fileProfilesCount: mem.fileProfiles ? Object.keys(mem.fileProfiles).length : 0,
       });
       return;
     }
@@ -625,6 +650,28 @@ export function createForgeServer({
 
       if (req.method === "POST" && pathname === "/api/nonstop-queue/reset-skipped") {
         sendJson(req, res, 200, nonstopQueue.resetSkippedTasks());
+        return;
+      }
+
+      // --- MODEL NADZORUJĄCY (OBSERVER / CRITIC) & PAMIĘĆ KOGNITYWNA ---
+      if (req.method === "GET" && pathname === "/api/supervisor/status") {
+        const snap = createExperienceMemory(rootDefault).getSnapshot();
+        const nq = nonstopQueue.getStatus();
+        sendJson(req, res, 200, {
+          ok: true,
+          lastSupervisorReport: nq.lastSupervisorReport || null,
+          cognitiveStats: snap.cognitiveStats || nq.cognitiveStats,
+          facts: (snap.facts || []).slice(0, 20),
+          supervisorInsights: (snap.supervisorInsights || []).slice(0, 12),
+          quotaTelemetry: nq.quotaTelemetry || [],
+          digestPath: ".jarvis-forge/FORGE_COGNITIVE_MEMORY.md",
+        });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/supervisor/observe") {
+        const out = await nonstopQueue.runSupervisorObserve();
+        sendJson(req, res, out.ok ? 200 : 500, out);
         return;
       }
 
@@ -1402,13 +1449,7 @@ export function createForgeServer({
     });
     const addr = server.address();
     const actualPort = typeof addr === "object" && addr ? addr.port : port;
-    if (runtimeDir) {
-      atomicWriteFile(
-        path.join(runtimeDir, "connection.json"),
-        JSON.stringify({ url: `http://${host}:${actualPort}`, port: actualPort, token, pid: process.pid, startedAt: new Date().toISOString() }, null, 2) + "\n",
-        { mode: 0o600 },
-      );
-    }
+    writeRuntimeConnectionFile(actualPort);
     return { port: actualPort, host, token, url: `http://${host}:${actualPort}` };
   }
 

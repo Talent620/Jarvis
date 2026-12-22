@@ -1482,6 +1482,48 @@ export interface ForgeNonstopQueueTask {
   finishedAt?: string | null;
 }
 
+export interface ForgeQuotaTelemetryItem {
+  id: string;
+  label: string;
+  status: "ready" | "cooldown" | "not_configured" | "billing_quarantine" | "auth_error";
+  hasKey: boolean;
+  keyPoolSize: number;
+  remainingRequests: number | null;
+  limitRequests: number | null;
+  remainingTokens: number | null;
+  limitTokens: number | null;
+  cloudflareNeurons: { used: number; limit: number; remaining: number } | null;
+  sessionCalls: number;
+  sessionSuccesses: number;
+  sessionRateLimits: number;
+  sessionTokens: number;
+  lastModel: string | null;
+  lastCallAt: string | null;
+  cooldownRemainingSec: number;
+  resetAtIso: string | null;
+  isDailyLimit: boolean;
+  resetWindowLabelPl: string;
+}
+
+export interface ForgeCognitiveStats {
+  lessonsCount: number;
+  factsCount: number;
+  fileProfilesCount: number;
+  insightsCount: number;
+}
+
+export interface ForgeSupervisorReport {
+  ok: boolean;
+  usedLlm?: boolean;
+  reviewerModel?: string;
+  coherenceScore?: number;
+  verdictPl?: string;
+  factsAdded?: number;
+  lessonsAdded?: number;
+  queuedTasks?: Array<{ id: string; title: string; verifyTestFile: string }>;
+  checkedAt?: string;
+}
+
 export interface ForgeNonstopQueueStatus {
   ok: boolean;
   costPolicy: "zero_cost";
@@ -1509,6 +1551,9 @@ export interface ForgeNonstopQueueStatus {
   nextQuotaResumeAt?: string | null;
   lastQuotaReason?: string | null;
   lastCommitSha?: string | null;
+  lastSupervisorReport?: ForgeSupervisorReport | null;
+  cognitiveStats?: ForgeCognitiveStats;
+  quotaTelemetry?: ForgeQuotaTelemetryItem[];
   lastSummary?: string | null;
   quotaStatus?: {
     anyReadyNow: boolean;
@@ -1732,6 +1777,24 @@ export async function runDailyImproverCycle(opts: {
     return await forgeFetch(`/api/daily-improver/run`, {
       method: "POST",
       body: JSON.stringify(opts),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function triggerForgeSupervisorReview(): Promise<{
+  ok: boolean;
+  skipped?: boolean;
+  reason?: string;
+  report?: ForgeSupervisorReport;
+  status?: ForgeNonstopQueueStatus;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/supervisor/observe", {
+      method: "POST",
+      body: JSON.stringify({}),
     });
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

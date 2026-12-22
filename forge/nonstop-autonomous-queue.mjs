@@ -24,9 +24,10 @@ import {
   mergeWorktreesIntoRepo,
 } from "./worktree.mjs";
 import { buildGuardrailPromptBlock, loadGuardrailConfig, validateWorktreeSafety } from "./guardrail-prompts.mjs";
+import { diagnoseFailureForRetry, runSupervisorReviewCycle } from "./supervisor-critic.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
-const CATALOG_SCHEMA_VERSION = "2.1.0";
+const CATALOG_SCHEMA_VERSION = "2.2.0";
 const MAX_HISTORY_KEEP = 60;
 const DEFAULT_COOLDOWN_POLL_MS = 2 * 60_000;
 const DEFAULT_WAIT_MS = 60_000;
@@ -52,8 +53,8 @@ const CATEGORY_SPECS = [
   {
     id: "voice_pl_stt",
     labelPl: "Polskie komendy głosowe i tolerancja STT",
-    targetFiles: ["src/lib/localToolCommands.ts", "tests/forgeNonstopQueueAndSelfHeal.test.ts"],
-    verifyTestFile: "tests/forgeNonstopQueueAndSelfHeal.test.ts",
+    targetFiles: ["src/lib/localToolCommands.ts", "tests/localToolCommands.punctuation.test.ts"],
+    verifyTestFile: "tests/localToolCommands.punctuation.test.ts",
     items: [
       ["Synonimy sprawdzania godziny i daty", "Sprawdź obsługę potocznych polskich pytań o godzinę i datę (np. 'która jest', 'jaki mamy dziś dzień') i dodaj test regresyjny bez usuwania istniejących wzorców."],
       ["Literówki STT w nazwach modułów", "Dopisz test weryfikujący obsługę częstych literówek STT przy otwieraniu modułów (np. 'otwóż zadania', 'menedzer okien') zgodnie z ES2019."],
@@ -444,7 +445,7 @@ function createDefaultState() {
       autoApplyVerified: true,
       autoCommitVerified: true,
       pauseBetweenTasksSec: 45,
-      maxRepairAttempts: 2,
+      maxRepairAttempts: 1,
       costPolicy: "zero_cost",
     },
     epoch: 1,
@@ -452,6 +453,9 @@ function createDefaultState() {
     nextQuotaResumeAt: null,
     lastQuotaReason: null,
     lastCommitSha: null,
+    lastSupervisorReport: null,
+    completedSinceSupervisor: 0,
+    consecutiveSkipped: 0,
     lastSummary: `Kolejka ${catalog.length} zadań (0,00 PLN) gotowa do wielodniowej pracy non-stop.`,
     checkpoint: null,
     tasks: catalog,
@@ -654,6 +658,8 @@ function isQuotaOrNoProviderError(err) {
 export function createNonstopAutonomousQueue({
   repoRoot,
   providerPool,
+  memory = null,
+  supervisorRunner = null,
   freeMeshRunner = null,
   verifyRunner = defaultVerifyRunner,
   hasUserActiveRun = () => false,
@@ -664,6 +670,7 @@ export function createNonstopAutonomousQueue({
   const root = path.resolve(repoRoot || process.cwd());
   const state = loadNonstopQueueState(root);
   let running = false;
+  let supervisorBusy = false;
   let timer = null;
   let nextAllowedRunAt = 0;
 
@@ -701,6 +708,61 @@ export function createNonstopAutonomousQueue({
     return providerPool.getQuotaRenewalStatus({ costPolicy: "zero_cost" });
   }
 
+  function getQuotaTelemetryList() {
+    if (!providerPool || typeof providerPool.getQuotaTelemetry !== "function") return [];
+    return providerPool.getQuotaTelemetry({ costPolicy: "zero_cost" });
+  }
+
+  function getCognitiveStats() {
+    if (!memory || typeof memory.getSnapshot !== "function") {
+      return { lessonsCount: 0, factsCount: 0, fileProfilesCount: 0, insightsCount: 0 };
+    }
+    const snap = memory.getSnapshot();
+    return snap.cognitiveStats || {
+      lessonsCount: Array.isArray(snap.lessons) ? snap.lessons.length : 0,
+      factsCount: Array.isArray(snap.facts) ? snap.facts.length : 0,
+      fileProfilesCount: snap.fileProfiles ? Object.keys(snap.fileProfiles).length : 0,
+      insightsCount: Array.isArray(snap.supervisorInsights) ? snap.supervisorInsights.length : 0,
+    };
+  }
+
+  async function runSupervisorObserve() {
+    if (supervisorBusy) {
+      return { ok: true, skipped: true, reason: "Nadzorca już analizuje ostatnie zmiany.", report: state.lastSupervisorReport || null };
+    }
+    supervisorBusy = true;
+    try {
+      const recentTasks = state.tasks
+        .filter((t) => t.status === "COMPLETED" || t.status === "SKIPPED_SAFE" || t.status === "READY_TO_APPLY")
+        .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+        .slice(0, 12);
+      const existingTitles = new Set(
+        state.tasks.map((t) => String(t.title || "").replace(/^\[Nadzorca\]\s*/i, "").trim().toLowerCase()),
+      );
+      const currentPendingSupervisorCount = state.tasks.filter((t) => t.category === "supervisor_auto" && t.status === "PENDING").length;
+      const runner = typeof supervisorRunner === "function" ? supervisorRunner : runSupervisorReviewCycle;
+      const report = await runner({
+        repoRoot: root,
+        providerPool,
+        memory,
+        recentTasks,
+        existingTitles,
+        enqueueTaskFn: enqueueCustomTask,
+        maxAutoEnqueue: 2,
+        currentPendingSupervisorCount,
+      });
+      state.lastSupervisorReport = report;
+      state.completedSinceSupervisor = 0;
+      state.consecutiveSkipped = 0;
+      persist();
+      return { ok: true, report, status: getStatus() };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      supervisorBusy = false;
+    }
+  }
+
   function getStatus() {
     const counts = getCounts();
     const quotaStatus = getQuotaStatus();
@@ -733,6 +795,9 @@ export function createNonstopAutonomousQueue({
       nextQuotaResumeAt: state.nextQuotaResumeAt,
       lastQuotaReason: state.lastQuotaReason,
       lastCommitSha: state.lastCommitSha || null,
+      lastSupervisorReport: state.lastSupervisorReport || null,
+      cognitiveStats: getCognitiveStats(),
+      quotaTelemetry: getQuotaTelemetryList(),
       lastSummary: state.lastSummary,
       quotaStatus,
       upcomingTasks,
@@ -986,9 +1051,14 @@ export function createNonstopAutonomousQueue({
 
         lastVerifyOutput = String(verifyRes?.output || "Weryfikacja nie przeszła.").slice(0, 1500);
         if (repairAttempt < maxRepairs) {
-          activeGoal =
-            `${task.prompt}\n\n[AUTO-SAMONAPRAWA PRÓBA ${repairAttempt + 1}/${maxRepairs}]\n` +
-            `Poprzednia zmiana nie przeszła bramki (${verifyRes?.stage || "verify"}). Napraw przyczynę błędu:\n${lastVerifyOutput}`;
+          const diag = diagnoseFailureForRetry({
+            task,
+            stage: verifyRes?.stage || "verify",
+            errorOutput: lastVerifyOutput,
+            changedFiles,
+            memory,
+          });
+          activeGoal = `${task.prompt}\n\n[AUTO-SAMONAPRAWA PRÓBA ${repairAttempt + 1}/${maxRepairs}]\n${diag}`;
         }
       }
 
@@ -1054,8 +1124,20 @@ export function createNonstopAutonomousQueue({
 
       nextAllowedRunAt = Date.now() + Math.max(5, Number(state.config.pauseBetweenTasksSec || 45)) * 1000;
       state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
+      if (task.status === "COMPLETED") {
+        state.completedSinceSupervisor = Number(state.completedSinceSupervisor || 0) + 1;
+        state.consecutiveSkipped = 0;
+      } else if (task.status === "SKIPPED_SAFE") {
+        state.consecutiveSkipped = Number(state.consecutiveSkipped || 0) + 1;
+      }
+      const shouldAutoObserve =
+        Number(state.completedSinceSupervisor || 0) >= 3 ||
+        Number(state.consecutiveSkipped || 0) >= 2;
       running = false;
       persist();
+      if (shouldAutoObserve && !process.env.VITEST) {
+        void runSupervisorObserve();
+      }
       return { ok: true, started: true, taskStatus: task.status, status: getStatus() };
     } catch (err) {
       if (worktree) {
@@ -1110,6 +1192,7 @@ export function createNonstopAutonomousQueue({
     enqueueCustomTask,
     resetTask,
     resetSkippedTasks,
+    runSupervisorObserve,
     runTick,
     startScheduler,
     shutdown,

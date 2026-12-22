@@ -371,6 +371,7 @@ export async function executeForgeRun({
   maxRepairCycles = 3,
   maxDurationMs = 0,
   verifyCommands = null,
+  targetFiles: explicitTargetFiles = [],
   useWorktree = false,
   keepWorktree = false,
   adaptive = true,
@@ -517,6 +518,9 @@ export async function executeForgeRun({
   if (!Array.isArray(state.adaptiveTrace)) state.adaptiveTrace = [];
   if (!Array.isArray(state.plan)) state.plan = [];
   if (!Array.isArray(state.verifyCommands)) state.verifyCommands = [];
+  if (Array.isArray(explicitTargetFiles) && explicitTargetFiles.length > 0) {
+    state.targetFiles = [...new Set([...(state.targetFiles || []), ...explicitTargetFiles.map((f) => String(f || "").trim()).filter(Boolean)])];
+  }
   if (!state.usageTotals || typeof state.usageTotals !== "object") state.usageTotals = { inputTokens: 0, outputTokens: 0 };
   if (!state._checkpoint || typeof state._checkpoint !== "object") {
     state._checkpoint = {
@@ -1019,16 +1023,17 @@ export async function executeForgeRun({
     };
 
     const preloadedSnippets = [];
-    if (!isReadOnlyGoal && repoIndex.totalFiles <= 40) {
-      const candidatePaths = new Set();
-      for (const raw of [
-        ...(state.difficulty?.signals?.mentionedFiles || []),
-        ...(state.targetFiles || []),
-        ...(state._checkpoint.initialTestBaseline?.files || []),
-      ]) {
-        const resolved = resolveRepoRelPath(raw);
-        if (resolved) candidatePaths.add(resolved);
-      }
+    const explicitCandidatePaths = new Set();
+    for (const raw of [
+      ...(state.difficulty?.signals?.mentionedFiles || []),
+      ...(state.targetFiles || []),
+      ...(state._checkpoint.initialTestBaseline?.files || []),
+    ]) {
+      const resolved = resolveRepoRelPath(raw);
+      if (resolved) explicitCandidatePaths.add(resolved);
+    }
+    if (!isReadOnlyGoal && (explicitCandidatePaths.size > 0 || repoIndex.totalFiles <= 40)) {
+      const candidatePaths = new Set(explicitCandidatePaths);
       if (repoIndex.totalFiles <= 10) {
         const srcFiles = repoIndex.files.map((f) => f.path).filter((p) => !isTestFilePath(p) && p !== "package.json" && p !== "README.md");
         const testFiles = repoIndex.files.map((f) => f.path).filter((p) => isTestFilePath(p));
@@ -1036,8 +1041,8 @@ export async function executeForgeRun({
         // Na małych repo zawsze dołącz 1 plik testowy, jeśli testy startowe failują — model od razu zna dokładne asercje!
         if (hasActionableBaselineFailure && testFiles[0]) candidatePaths.add(testFiles[0]);
       }
-      let preloadBudget = onlyLocalOllamaReady ? 3400 : 9000;
-      const perFilePreloadLimit = onlyLocalOllamaReady ? 1500 : 4500;
+      let preloadBudget = onlyLocalOllamaReady ? 3400 : 12000;
+      const perFilePreloadLimit = onlyLocalOllamaReady ? 1500 : 5200;
       for (const relPath of [...candidatePaths].slice(0, 4)) {
         if (preloadBudget <= 250) break;
         let abs;
@@ -1051,11 +1056,25 @@ export async function executeForgeRun({
         if (!fs.existsSync(abs)) continue;
         const rawText = fs.readFileSync(abs, "utf8");
         const redacted = String(redactDeep(rawText).value || "");
-        const isTruncated = redacted.length > Math.min(preloadBudget, perFilePreloadLimit);
-        const body = redacted.slice(0, Math.min(preloadBudget, perFilePreloadLimit));
+        const maxLen = Math.min(preloadBudget, perFilePreloadLimit);
+        let body = redacted;
+        if (redacted.length > maxLen) {
+          // Kapsuła Kontekstu Head + Tail z numerami linii — model od razu widzi importy I końcówkę pliku!
+          const allLines = redacted.split(/\r?\n/);
+          const headCount = Math.min(60, Math.max(20, Math.floor(allLines.length * 0.4)));
+          const tailCount = Math.min(75, Math.max(25, Math.floor(allLines.length * 0.4)));
+          if (allLines.length > headCount + tailCount + 5) {
+            const head = allLines.slice(0, headCount).map((ln, idx) => `${idx + 1}: ${ln}`).join("\n");
+            const tailStart = allLines.length - tailCount;
+            const tail = allLines.slice(tailStart).map((ln, idx) => `${tailStart + idx + 1}: ${ln}`).join("\n");
+            const combined = `${head}\n\n... [pominięto linie ${headCount + 1}–${tailStart} z ${allLines.length} — użyj read_file(start_line, end_line) jeśli potrzebujesz środka] ...\n\n${tail}`;
+            body = combined.length <= maxLen ? combined : combined.slice(0, maxLen);
+          } else {
+            body = `${redacted.slice(0, maxLen)}\n[...UCIĘTO — plik ma ${redacted.length} znaków; resztę odczytaj przez read_file]`;
+          }
+        }
         if (body.length > 0 && body.length <= preloadBudget) {
-          const truncNote = isTruncated ? `\n[...UCIĘTO — plik ma ${redacted.length} znaków; resztę odczytaj przez read_file]` : "";
-          const wrapped = wrapUntrustedRepoData(relPath, body + truncNote);
+          const wrapped = wrapUntrustedRepoData(relPath, body);
           preloadedSnippets.push(wrapped.wrapped);
           preloadBudget -= body.length;
         }
@@ -1928,6 +1947,21 @@ export async function executeForgeRun({
         });
       }
       memory.recordStrategyOutcome(state.strategy, true, state.iteration);
+      if (typeof memory.updateFileProfile === "function" && state.modifiedFiles.length > 0) {
+        const modPaths = state.modifiedFiles.map((f) => f.path);
+        const testPaths = [...new Set([
+          ...modPaths.filter((p) => isTestFilePath(p)),
+          ...(state.targetFiles || []).filter((p) => isTestFilePath(p)),
+        ])];
+        for (const mp of modPaths) {
+          memory.updateFileProfile(mp, {
+            passed: true,
+            testFiles: testPaths,
+            coEditedWith: modPaths.filter((p) => p !== mp),
+            sourceRunId: state.id,
+          });
+        }
+      }
 
       state.status = "completed";
       state.verdict = "PASS";

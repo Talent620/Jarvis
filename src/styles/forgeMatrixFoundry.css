@@ -7,6 +7,30 @@
  * - Wysoki kontrast czytelności (#ecfdf5 / #a7f3d0 na #030806 / #07130d).
  */
 
+/* --- Telemetria limitów i panel Nadzorcy (Zero-Blur safe) --- */
+.fmf-quota-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  gap: 8px;
+}
+
+.fmf-quota-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(11, 20, 17, 0.92);
+  border: 1px solid #25372d;
+}
+
+.fmf-quota-card.is-ready {
+  border-color: rgba(50, 217, 137, 0.45);
+}
+
+.fmf-quota-card.is-cooldown {
+  border-color: rgba(224, 166, 75, 0.55);
+}
+
 /* --- Czytelne polskie opisy sekcji i podopisy nawigacji (Zero-Blur safe) --- */
 .fmf-section-lead {
   margin: 4px 0 0 0;

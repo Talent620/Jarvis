@@ -101,6 +101,7 @@ import {
   runForgeHarness,
   saveForgeGuardrails,
   saveForgeProviderKey,
+  triggerForgeSupervisorReview,
   startAutopilotRun,
   subscribeForgeRun,
   type ForgeAccountInfo,
@@ -198,6 +199,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [ollamaState, setOllamaState] = useState<ForgeOllamaModelsState | null>(null);
   const [ollamaBusy, setOllamaBusy] = useState<boolean>(false);
   const [savingApiKey, setSavingApiKey] = useState<boolean>(false);
+  const [supervisorBusy, setSupervisorBusy] = useState<boolean>(false);
   const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
@@ -1043,6 +1045,24 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       );
     } finally {
       setNonstopBusy(false);
+    }
+  };
+
+  const handleRunSupervisorReview = async () => {
+    if (supervisorBusy) return;
+    setSupervisorBusy(true);
+    try {
+      const res = await triggerForgeSupervisorReview();
+      if (res.status && res.status.ok) setNonstopStatus(res.status);
+      if (res.ok && res.report) {
+        setNotice(
+          `🧠 Nadzorca (${res.report.reviewerModel || "critic"}): spójność ${res.report.coherenceScore ?? "—"}/100, nowe fakty: ${res.report.factsAdded || 0}, dodane zadania: ${res.report.queuedTasks?.length || 0}.`,
+        );
+      } else {
+        setNotice(res.reason || res.error || "Nie udało się uruchomić audytu Nadzorcy.");
+      }
+    } finally {
+      setSupervisorBusy(false);
     }
   };
 
@@ -2240,6 +2260,105 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                       • <strong>#{t.order}</strong> {t.title} <span className="muted">({t.categoryLabelPl})</span>
                     </div>
                   ))}
+                </div>
+              )}
+            </section>
+
+            <section className="fmf-section-card" aria-label="Pozostałe limity darmowych API i czas resetu" data-testid="forge-quota-reset-panel">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">TELEMETRIA LIMITÓW NA ŻYWO · 0,00 PLN</div>
+                  <div className="fmf-section-title">⏱ Pozostałe limity darmowych API i czas resetu</div>
+                  <p className="fmf-section-lead">
+                    Pokazuje rzeczywisty stan każdej puli darmowej, pozostałe zapytania (gdy API zwraca nagłówki HTTP), licznik wywołań w sesji oraz dokładny czas resetu limitu 429.
+                  </p>
+                </div>
+                <span className="fmf-badge is-ok ots-tabular">
+                  Gotowe pule: {nonstopStatus?.quotaStatus?.readyProviders?.length ?? 0}
+                </span>
+              </div>
+              <div className="fmf-quota-grid">
+                {(nonstopStatus?.quotaTelemetry || []).map((q) => {
+                  const badgeCls = q.status === "ready" ? "is-ok" : q.status === "cooldown" ? "is-warn" : q.status === "not_configured" ? "is-cyan" : "is-danger";
+                  const resetTimeLabel = q.resetAtIso ? new Date(q.resetAtIso).toLocaleTimeString("pl-PL") : null;
+                  const statusText = q.status === "ready"
+                    ? "🟢 GOTOWY"
+                    : q.status === "cooldown"
+                      ? `⏳ COOLDOWN ${q.cooldownRemainingSec}s`
+                      : q.status === "billing_quarantine"
+                        ? "402 BRAK ŚRODKÓW"
+                        : q.status === "auth_error"
+                          ? "BŁĄD KLUCZA"
+                          : "NIEPODŁĄCZONY";
+                  return (
+                    <div key={q.id} className={`fmf-quota-card${q.status === "ready" ? " is-ready" : q.status === "cooldown" ? " is-cooldown" : ""}`}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 13 }}>{q.label}{q.keyPoolSize > 1 ? ` (×${q.keyPoolSize})` : ""}</strong>
+                        <span className={`fmf-badge ${badgeCls} ots-tabular`}>{statusText}</span>
+                      </div>
+                      <div className="fmf-account-sub ots-tabular">
+                        {q.cloudflareNeurons
+                          ? `Pozostało: ${q.cloudflareNeurons.remaining}/${q.cloudflareNeurons.limit} Neurons`
+                          : q.remainingRequests !== null
+                            ? `Pozostało: ${q.remainingRequests}${q.limitRequests !== null ? `/${q.limitRequests}` : ""} zapytań`
+                            : `Sesja: ${q.sessionCalls} wywołań · błędy 429: ${q.sessionRateLimits}`}
+                      </div>
+                      <div className="fmf-account-sub ots-tabular">
+                        {resetTimeLabel && q.status === "cooldown"
+                          ? `Reset limitu o ${resetTimeLabel} (${q.isDailyLimit ? "dobowy" : "chwilowy"})`
+                          : q.resetWindowLabelPl}
+                      </div>
+                    </div>
+                  );
+                })}
+                {(!nonstopStatus?.quotaTelemetry || nonstopStatus.quotaTelemetry.length === 0) && (
+                  <div className="fmf-account-sub">Dane telemetrii limitów pojawią się po połączeniu z serwerem Forge (:3220).</div>
+                )}
+              </div>
+            </section>
+
+            <section className="fmf-section-card" aria-label="Model Nadzorujący i Pamięć Kognitywna" data-testid="forge-supervisor-memory-panel">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">OBSERVER / CRITIC · GRAF PAMIĘCI KOGNITYWNEJ · 0,00 PLN</div>
+                  <div className="fmf-section-title">
+                    🧠 Model Nadzorujący i ucząca się pamięć faktów
+                  </div>
+                  <p className="fmf-section-lead">
+                    Co 3 ukończone zadania (lub po 2 pominięciach) Nadzorca (<code>Nemotron-3 Ultra 550B / Command-A</code>) ocenia spójność zmian, łączy fakty w graf wiedzy (<code>FORGE_COGNITIVE_MEMORY.md</code>) i sam dopisuje znalezione niedoskonałości do kolejki 24/7.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 40, fontSize: 12.5 }}
+                  disabled={supervisorBusy || !connected}
+                  onClick={() => void handleRunSupervisorReview()}
+                  data-testid="forge-run-supervisor-btn"
+                >
+                  {supervisorBusy ? "Analizuję zmiany…" : "🔍 Audyt Nadzorcy teraz"}
+                </button>
+              </div>
+              <div className="fmf-nonstop-stats-row ots-tabular">
+                <span className="fmf-nonstop-stat">📘 Lekcje FAIL→PASS: {nonstopStatus?.cognitiveStats?.lessonsCount ?? 0}</span>
+                <span className="fmf-nonstop-stat">🕸 Połączone fakty: {nonstopStatus?.cognitiveStats?.factsCount ?? 0}</span>
+                <span className="fmf-nonstop-stat">📄 Profile plików: {nonstopStatus?.cognitiveStats?.fileProfilesCount ?? 0}</span>
+                <span className="fmf-nonstop-stat">🔍 Wnioski Nadzorcy: {nonstopStatus?.cognitiveStats?.insightsCount ?? 0}</span>
+              </div>
+              {nonstopStatus?.lastSupervisorReport && (
+                <div className="fmf-route-box" style={{ marginTop: 4 }}>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <span className="fmf-badge is-ok ots-tabular">
+                      Spójność: {nonstopStatus.lastSupervisorReport.coherenceScore ?? "—"}/100
+                    </span>
+                    <span className="fmf-badge is-cyan">
+                      {nonstopStatus.lastSupervisorReport.reviewerModel || "critic"}
+                    </span>
+                    <span className="fmf-badge is-warn ots-tabular">
+                      +{(nonstopStatus.lastSupervisorReport.factsAdded ?? 0)} faktów · +{(nonstopStatus.lastSupervisorReport.queuedTasks?.length ?? 0)} zadań
+                    </span>
+                  </div>
+                  <div className="fmf-account-sub">{nonstopStatus.lastSupervisorReport.verdictPl}</div>
                 </div>
               )}
             </section>

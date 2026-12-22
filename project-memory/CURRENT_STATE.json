@@ -1,38 +1,28 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-22T02:42:00.848Z",
+  "generatedAt": "2026-12-22T02:59:20.327Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "f0c14b2647fcf44f995593a2d9c7e332a6d821c2",
-    "shortCommit": "f0c14b2",
+    "commit": "469e0124e8e162ad4f70609fcb58a8135c798158",
+    "shortCommit": "469e012",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M forge/cli-harnesses.mjs",
+      " M forge/engine.mjs",
+      " M forge/memory.mjs",
       " M forge/nonstop-autonomous-queue.mjs",
       " M forge/providers.mjs",
       " M forge/server.mjs",
-      " M forge/worktree.mjs",
       " M src/components/ForgeWorkspace.tsx",
-      " M src/components/forge/ForgeNavSidebar.tsx",
-      " M src/components/forge/ForgeProvidersView.tsx",
-      " M src/components/forge/forgeTypes.ts",
       " M src/lib/forgeClient.ts",
-      " M src/lib/localToolCommands.ts",
       " M src/styles/forgeMatrixFoundry.css",
       " M tests/forgeNonstopQueueAndSelfHeal.test.ts",
-      "?? tests/forgeKnowledgePackChecks.test.ts",
-      "?? tests/forgeParserEdgeCases.test.ts",
-      "?? tests/forgeQuotaResilience.test.ts",
-      "?? tests/localToolCommands.punctuation.test.ts",
-      "?? tests/polishSearchNormalization.test.ts",
-      "?? tests/stateResilienceHygiene.test.ts",
-      "?? tests/ubuntuReflexSafety.test.ts"
+      "?? forge/supervisor-critic.mjs"
     ],
-    "worktreeFingerprint": "490592af52da0c50da4d472caa6b35b3a19deafd3305d6c023d5f7e065e970da"
+    "worktreeFingerprint": "1b48d0ed6433854ee60f832ce697c9b666c47cfc64ef1a382658731b92207d35"
   },
   "repository": {
     "status": "OK",
@@ -54,7 +44,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 521
+      "files": 528
     },
     {
       "dir": "src/lib",
@@ -642,6 +632,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "469e012",
+      "date": "2026-12-22T03:51:19+01:00",
+      "subject": "chore(forge-24x7): Naturalne zaprzeczenia w komendach [voice_pl_stt_05_e1]"
+    },
+    {
+      "hash": "006f9a4",
+      "date": "2026-12-22T03:42:01+01:00",
+      "subject": "feat(forge): 240-task multi-day autonomy with git auto-commit, 1-click free API key vault & Polish UI descriptions"
+    },
+    {
       "hash": "f0c14b2",
       "date": "2026-12-22T03:30:50+01:00",
       "subject": "chore(forge-24x7): synonimy sprawdzania godziny i daty [voice_pl_stt_01_e1]"
@@ -680,16 +680,6 @@
       "hash": "5ed0a50",
       "date": "2026-12-22T01:27:30+01:00",
       "subject": "fix(routing): odłącz pustą Ollamę (0 modeli) i podnieś connectTimeoutMs chmury do 12s"
-    },
-    {
-      "hash": "203cb4c",
-      "date": "2026-12-22T00:49:55+01:00",
-      "subject": "feat(model-hub): dodaj 5 standardowych kategorii modeli z opisami (obrazy, wideo, wizja, kod, głos PL)"
-    },
-    {
-      "hash": "1437fff",
-      "date": "2026-12-22T00:11:26+01:00",
-      "subject": "fix(chat-colab): zwiększ connectTimeoutMs do 12s i zatrzymaj cichy failover na 503 w trybie 18+"
     }
   ],
   "checks": {
@@ -703,7 +693,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to f0c14b2 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to 469e012 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -716,7 +706,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to f0c14b2 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 469e012 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -730,7 +720,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to f0c14b2 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 469e012 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -743,7 +733,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to f0c14b2 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to 469e012 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1099,5 +1089,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "df643c05461a800e5dc276e1cb500851f81a76ab5eb59e727320e5f0bebcc5e7"
+  "integrity": "de2de88f86f1643c9c4c11b624ef4643709093733b6c509619f71227760ccefa"
 }
