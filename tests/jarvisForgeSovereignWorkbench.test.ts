@@ -203,6 +203,8 @@ describe("JARVIS Forge — Sovereign Matrix Workbench: Nawigacja, Presety, Skala
       expect(view.host.querySelector('[data-testid="forge-mega-start-btn"]')).not.toBeNull();
       expect(view.host.querySelector('[data-testid="forge-self-heal-btn"]')).not.toBeNull();
       expect(view.host.querySelector('[data-testid="forge-live-radar-panel"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-harmony-thought-box"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-live-jarvis-sync-badge"]')).not.toBeNull();
       expect(view.host.querySelector('[data-testid="forge-live-changes-feed"]')).not.toBeNull();
       expect(view.host.querySelector('[data-testid="forge-pioneer-xray-panel"]')).not.toBeNull();
       expect(view.host.querySelector('[data-testid="forge-apex-cascade-panel"]')).toBeNull();

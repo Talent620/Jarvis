@@ -18,7 +18,8 @@ export type LocalUiCommandAction =
   | { type: "free_api_hub" }
   | { type: "sleep_cycle" }
   | { type: "power_toolkit_list" }
-  | { type: "open_module_window"; moduleId: string; label?: string }
+  | { type: "open_module_window"; moduleId: string; label?: string; separate?: boolean }
+  | { type: "voice_stop" }
   | { type: "window_manager" }
   | { type: "daily_free_improver"; action: "run" | "status" }
   | { type: "nonstop_queue"; action: "enable" | "disable" | "status" }
@@ -93,10 +94,16 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   prewarmLikelyDomainModules(raw);
   const f = foldBasicPl(raw).replace(/^(?:(?:hej|ok|ej)\s+)?jarvis\s+/, "").trim();
 
-  // Zabezpieczenie przed przypadkowymi akcjami przy przeczeniach STT.
-  // Jeśli zdanie zaczyna się od negacji lub polecenia anulowania, ignorujemy je.
-  const negationPrefixes = /^(?:nie|anuluj|przerwij|stop|zarzuc|porzuc)\b/;
-  if (negationPrefixes.test(f)) return null;
+  // Natychmiastowe wyciszenie bieżącej wypowiedzi głosowej JARVIS-a (0 ms, przed filtrami negacji).
+  if (/^(?:cicho|przestan mowic|nie mow(?: juz)?|zamilcz|stop mowienia|wylacz glos jarvisa|cisza)$/.test(f)) {
+    return { name: "ui_command", input: { type: "voice_stop" } };
+  }
+
+  // Zabezpieczenie przed przypadkowymi akcjami przy faktycznych przeczeniach akcji i anulowaniu.
+  // Nie blokuje samodzielnych krótkich poleceń typu "stop" czy "przerwij".
+  if (/^(?:nie\s+(?:otwieraj|uruchamiaj|wlaczaj|wylaczaj|wysylaj|dzwon|dodawaj|rob|kasuj|usuwaj|instaluj|zmieniaj)|anuluj(?:\s|$)|zarzuc(?:\s|$)|porzuc(?:\s|$))/.test(f)) {
+    return null;
+  }
 
   if (/^(?:cofnij ostatnia akcje|cofnij ostatnia operacje|cofnij ostatnie dzialanie|undo last action|undo last operation)$/.test(f)) {
     return { name: "sovereign_undo_last", input: { action: "undo" } };
@@ -171,12 +178,13 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:status\s+kolejki\s+(?:24\/7|darmowych\s+zadan|ulepszania)|co\s+robi\s+kolejka\s+(?:24\/7|darmowa))$/.test(f)) {
     return { name: "ui_command", input: { type: "nonstop_queue", action: "status" } };
   }
-  if (/^(?:menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|menedzer\s+okien|menedżer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
+  if (/^(?:menedzer\s+okien|menadzer\s+okien|pokaz\s+okna\s+jarvisa|otwarte\s+okna\s+jarvisa|zarzadzaj\s+oknami)$/.test(f)) {
     return { name: "ui_command", input: { type: "window_manager" } };
   }
-  const openWinModMatch = /^(?:otworz|otwórz|otwóż|odlacz(?:\s+okno)?)\s+(forge|zadania|ustawienia|ustawienia|world\s+brain|crm|klienci|finanse|inteligencje|inteligencja|umysl|puls\s+dnia|desktop|browser|elektronike|elektronika|iot)(?:\s+(?:w\s+osobnym\s+oknie|jako\s+osobne\s+okno|jako\s+okno))?$/.exec(f);
+  const openWinModMatch = /^(?:otworz|otwoz|odlacz(?:\s+okno)?)\s+(forge|zadania|ustawienia|world\s+brain|crm|klienci|finanse|inteligencje|inteligencja|umysl|puls\s+dnia|desktop|browser|elektronike|elektronika|iot)(?:\s+(?:w\s+osobnym\s+oknie|jako\s+osobne\s+okno|jako\s+okno))?$/.exec(f);
   if (openWinModMatch) {
     const rawMod = openWinModMatch[1].replace(/\s+/g, " ").trim();
+    const separate = /\b(?:w\s+osobnym\s+oknie|jako\s+osobne\s+okno|jako\s+okno)\b/.test(f) || /^odlacz\b/.test(f);
     const mapMod: Record<string, string> = {
       forge: "forge",
       zadania: "tasks",
@@ -195,7 +203,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
       elektronika: "electronicLab",
       iot: "iotHub",
     };
-    return { name: "ui_command", input: { type: "open_module_window", moduleId: mapMod[rawMod] || "forge", label: rawMod } };
+    return { name: "ui_command", input: { type: "open_module_window", moduleId: mapMod[rawMod] || "forge", label: rawMod, separate } };
   }
   if (/^(?:daj\s+pelne\s+uprawnienia(?:\s+na\s+(?:te\s+)?sesje)?|wlacz\s+pelna\s+autonomie|odblokuj\s+pelne\s+uprawnienia|masz\s+pelna\s+zgode|tryb\s+pelnej\s+autonomii)$/.test(f)) {
     return { name: "ui_command", input: { type: "voice_autonomy", unrestricted: true } };
@@ -331,7 +339,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
 
   // 2c) Czas i data z liczbami słownymi i cyframi (tolerancja STT)
-  if (/^(?:godzina|podaj godzine|ktora godzina)\s+(?:jest|to)?\s*(?:\d{1,2}|jedenasta|dwunasta|pierwsza|druga|trzecia|czwarta|piata|szosta|siodma|osma|dziewiata|dziesiata|jedenasta|dwunasta)$/.test(f)) {
+  if (/^(?:godzina|podaj godzine|ktora godzina)\s+(?:jest|to)?\s*(?:\d{1,2}|pierwsza|druga|trzecia|czwarta|piata|szosta|siodma|osma|dziewiata|dziesiata|jedenasta|dwunasta)$/.test(f)) {
     return { name: "ui_command", input: { type: "time" } };
   }
   if (/^(?:data|jaka data|podaj date|dzisiejsza data|jaka data dzis jest|jaka data dzisiaj jest)\s+(?:jest|to)?\s*(?:\d{1,2}|pierwszy|drugi|trzeci|czwarty|piaty|szosty|siodmy|osmy|dziewiaty|dziesiaty)$/.test(f)) {
@@ -348,7 +356,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:status|status systemu|status jarvisa|status jarvis|status komputera)$/.test(f)) {
     return { name: "hardware_health", input: {} };
   }
-  if (/^(?:pokaz|pokaż|pokaz panel|pokaż panel)$/.test(f)) {
+  if (/^(?:pokaz|pokaz panel)$/.test(f)) {
     return { name: "ui_command", input: { type: "right", open: true } };
   }
 
@@ -376,7 +384,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:narzedzia\s+warsztatowe|kalkulatory\s+inzynierskie|power\s+toolkit|lista\s+kalkulatorow)$/.test(f)) {
     return { name: "ui_command", input: { type: "power_toolkit_list" } };
   }
-  if (/^(?:sprawdz komputer|parametry komputera|podaj parametry komputera|ile mam wolnego ramu|ile mam ramu|stan sprzetu|sprawdz sprzet|ile wolnego miejsca na dysku|stan dysku|sprawdz dysk|poziom pamieci ramu|użycie ramu|ile jest pamieci ram)$/.test(f)) {
+  if (/^(?:sprawdz komputer|parametry komputera|podaj parametry komputera|ile mam wolnego ramu|ile mam ramu|stan sprzetu|sprawdz sprzet|ile wolnego miejsca na dysku|stan dysku|sprawdz dysk|poziom pamieci ramu|uzycie ramu|ile jest pamieci ram)$/.test(f)) {
     return { name: "hardware_health", input: {} };
   }
   if (/^(?:jakie mam otwarte okna|pokaz otwarte okna|lista okien|otwarte okna)$/.test(f)) {
@@ -401,7 +409,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:pauza muzyki|zatrzymaj muzyke|wznow muzyke|pauza|odtwarzaj)$/.test(f)) return { name: "desktop_media", input: { action: "playpause" } };
   if (/^(?:nastepny utwor|nastepna piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "next" } };
   if (/^(?:poprzedni utwor|poprzednia piosenka)$/.test(f)) return { name: "desktop_media", input: { action: "prev" } };
-  if (/^(?:cicho|przestan mowic|pauza)$/.test(f)) return { name: "desktop_media", input: { action: "stop" } };
+  if (/^(?:stop muzyki|zatrzymaj odtwarzanie)$/.test(f)) return { name: "desktop_media", input: { action: "stop" } };
 
   // 6) Kalkulator 0 ms
   const calcMatch = raw.match(/^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:policz|oblicz)\s+([\d+\-*/().,%\s^zZ]+)\s*[.?]?\s*$/i);

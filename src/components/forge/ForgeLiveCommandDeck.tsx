@@ -98,8 +98,14 @@ export default function ForgeLiveCommandDeck({
   const isEnabled = Boolean(nonstopStatus?.config?.enabled);
   const live = nonstopStatus?.liveActivity || null;
   const completedCount = nonstopStatus?.counts?.completed ?? 0;
-  const totalCount = nonstopStatus?.counts?.total ?? 240;
+  const totalCount = nonstopStatus?.counts?.total ?? 260;
   const healsCount = nonstopStatus?.selfHealStats?.totalHeals ?? 0;
+  const liveSync = nonstopStatus?.liveJarvisSync || null;
+  const harmonyScore = nonstopStatus?.lastSupervisorReport?.harmonyScore;
+  const activeRationale = live?.harmonyRationale
+    || nonstopStatus?.recentTasks?.[0]?.harmonyRationale
+    || nonstopStatus?.upcomingTasks?.[0]?.harmonyRationale
+    || null;
   const activeCommit = recentCommits.find((c) => c.shortSha === selectedCommitSha) || recentCommits[0] || null;
 
   const activePhase = live?.phase || activeRun?.phase || (nonstopStatus?.queueState === "RUNNING" ? "executing" : "");
@@ -230,6 +236,45 @@ export default function ForgeLiveCommandDeck({
             <span><strong>Aktywny model:</strong> <code>{live?.activeModel || nonstopStatus?.quotaTelemetry?.[0]?.lastModel || "qwen/qwen4-35b-a3b"}</code></span>
             {live?.lastToolAction && (
               <span><strong>Ostatnia akcja:</strong> <code>{live.lastToolAction}</code></span>
+            )}
+          </div>
+
+          <div className="fmf-harmony-box" data-testid="forge-harmony-thought-box">
+            <div className="fmf-harmony-head">
+              <span className="fmf-status-label">🧠 Myśl architektoniczna — po co i z czym</span>
+              <span
+                className={`fmf-badge ${liveSync?.status === "error" ? "is-warn" : liveSync?.status === "building" ? "is-cyan" : "is-ok"} ots-tabular`}
+                data-testid="forge-live-jarvis-sync-badge"
+              >
+                {liveSync?.status === "building"
+                  ? "⚙ Wgrywam do JARVIS…"
+                  : liveSync?.status === "synced" && liveSync.lastSyncedCommitSha
+                    ? `🟢 Wgrano do JARVIS: ${liveSync.lastSyncedCommitSha}`
+                    : liveSync?.status === "error"
+                      ? "⚠ Błąd Hot-Sync"
+                      : `Harmonia: ${typeof harmonyScore === "number" ? `${harmonyScore}/100` : "aktywna"}`}
+              </span>
+            </div>
+            {activeRationale ? (
+              <div className="fmf-harmony-body">
+                <div><strong>Po co ({activeRationale.subsystemPl}):</strong> {activeRationale.purposePl}</div>
+                <div>
+                  <strong>Z czym się spina:</strong>{" "}
+                  {activeRationale.callers && activeRationale.callers.length > 0
+                    ? activeRationale.callers.slice(0, 4).join(", ")
+                    : "moduł rdzeniowy"}
+                  {activeRationale.dependencies && activeRationale.dependencies.length > 0
+                    ? ` -> ${activeRationale.dependencies.slice(0, 3).join(", ")}`
+                    : ""}
+                </div>
+                {activeRationale.invariantsPl && activeRationale.invariantsPl[0] && (
+                  <div className="fmf-harmony-inv"><strong>Niezmiennik:</strong> {activeRationale.invariantsPl[0]}</div>
+                )}
+              </div>
+            ) : (
+              <div className="fmf-harmony-body">
+                Każde zadanie przechodzi analizę celu modułu, powiązań międzymodułowych oraz bramkę Harmonii (bez osieroconych plików, duplikatów regex i rozjazdu typów) i wgrywa się na żywo do JARVIS-a.
+              </div>
             )}
           </div>
 

@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { redactDeep, sanitizeChildEnv } from "./security.mjs";
+import { scanLateralSystemObservations } from "./architecture-harmony.mjs";
 
 const PROTECTED_RE = /(?:^|\/)(?:\.env($|\.)|android\/app\/capacitor\.build\.gradle$|android\/capacitor\.settings\.gradle$|package-lock\.json$|electron-builder\.json$)|\.(?:jvs|jvault|keystore|jks|sqlite|db|apk)$/i;
 
@@ -65,6 +66,12 @@ export function diagnoseFailureForRetry({ task, stage = "verify", errorOutput = 
   }
   if (/eslint|no-unused-vars|SyntaxError/i.test(errStr)) {
     tips.push("Wystąpił błąd ESLint lub składni. Popraw dokładnie wskazaną linię i usuń nieużywane zmienne/importy.");
+  }
+  if (stage === "harmony") {
+    tips.push("Naruszenie Bramki Harmonii Architektonicznej. Usuń osierocone pliki spoza targetFiles/verifyTestFile, przywróć usunięte eksporty, wyczyść zduplikowane gałęzie regex (`a|a`) oraz polskie ogonki na zmiennej `f` po `foldBasicPl()`. Każdy nowy `ui_command.type` musi mieć handler w `src/App.tsx`.");
+  }
+  if (stage === "tsc") {
+    tips.push("Błąd kontraktów TypeScript (`tsc -b`). Napraw niezgodne typy na styku zmienionego modułu i jego importerów bez używania `any` ani wyłączania sprawdzeń.");
   }
   if (changedFiles.length === 0 && targetTest) {
     tips.push(`Najmniejsza pewna zmiana to dopisanie wartościowego testu w \`${targetTest}\` weryfikującego cel: "${task?.title || ""}".`);
@@ -126,6 +133,7 @@ export async function runSupervisorReviewCycle({
   const completedCount = recentTasks.filter((t) => t.status === "COMPLETED").length;
   const skippedCount = recentTasks.filter((t) => t.status === "SKIPPED_SAFE").length;
   const snap = memory && typeof memory.getSnapshot === "function" ? memory.getSnapshot() : null;
+  const lateral = scanLateralSystemObservations(root, memory);
 
   let reviewerModel = "deterministic-critic";
   let parsed = null;
@@ -149,23 +157,31 @@ export async function runSupervisorReviewCycle({
       .map((f) => `${f.subject} --${f.relation}--> ${f.object}`)
       .join(" | ") || "brak jeszcze faktów";
 
+    const lateralLines = lateral.findings.length
+      ? lateral.findings.map((f) => `- ${f}`).join("\n")
+      : "Brak wykrytych rozjazdów międzymodułowych.";
+
     const sysPrompt =
-      "Jesteś głównym Nadzorcą Jakości (Observer & Critic) systemu JARVIS Forge (0,00 PLN). " +
-      "Analizujesz ostatnie zmiany w repozytorium, wykrywasz wzorce błędów, łączysz fakty w graf wiedzy " +
-      "i wskazujesz konkretne, drobne, bezpieczne ulepszenia. " +
+      "Jesteś głównym Nadzorcą Jakości i Architektury (Observer & Critic) systemu JARVIS Forge (0,00 PLN). " +
+      "Patrzysz Z BOKU na cały system i oceniasz PRAWDZIWE diffy ostatnich zmian: czy moduły do siebie harmonijnie pasują, " +
+      "czy nie powstał bezsensowny duplikat regex/copy-paste slop, martwe ogonki po foldBasicPl albo osierocone pliki. " +
+      "Łącz fakty w graf wiedzy i wskazuj konkretne poprawki harmonii międzymodułowej. " +
       "Odpowiedz WYŁĄCZNIE poprawnym obiektem JSON (po polsku, zero markdown poza JSON):\n" +
-      '{"coherenceScore": 0-100, "verdictPl": "krótka uczciwa ocena", ' +
+      '{"coherenceScore": 0-100, "harmonyScore": 0-100, "verdictPl": "krótka uczciwa ocena", ' +
+      '"lateralFindings": ["spostrzeżenie z boku o spójności modułów"], ' +
       '"facts": [{"subject": "ścieżka/moduł", "relation": "relacja", "object": "wartość/test", "files": ["..."]}], ' +
       '"lessons": [{"errorSignature": "...", "rootCause": "...", "fixSummary": "..."}], ' +
       '"imperfections": [{"title": "krótki tytuł PL", "prompt": "konkretny bezpieczny cel", "targetFiles": ["istniejący/plik"], "verifyTestFile": "tests/istniejący.test.ts"}]}';
 
     const userPrompt = [
       `Ostatnie commity Git:\n${gitLog}`,
+      lateral.recentDiffsText ? `\nPRAWDZIWE DIFFY OSTATNICH 3 AUTONOMICZNYCH COMMITÓW:\n${lateral.recentDiffsText}` : "",
+      `\nObserwacje z boku (skan międzymodułowy):\n${lateralLines}`,
       `\nOstatnie zadania kolejki 24/7:\n${taskLines || "(brak zakończonych zadań)"}`,
       `\nStatystyki modeli: ${modelSummary}`,
       `\nDotychczasowe fakty w pamięci: ${knownFacts}`,
       `\nZasady bezpieczeństwa: NIE proponuj zmian w android/*, package-lock.json, electron-builder.json ani .env. Zachowuj ES2019 i Zero-Blur.`,
-    ].join("\n");
+    ].filter(Boolean).join("\n");
 
     try {
       const reply = await providerPool.invokeForRole("architect", {
@@ -191,11 +207,16 @@ export async function runSupervisorReviewCycle({
   // Fallback deterministyczny — zawsze uczciwy, zawsze spójny, zawsze łączy fakty z ostatnich zadań.
   if (!parsed) {
     const baseScore = Math.max(45, Math.min(96, 84 + completedCount * 2 - skippedCount * 8));
+    const detHarmony = Math.max(40, Math.min(98, 92 - lateral.findings.length * 12));
     parsed = {
       coherenceScore: baseScore,
-      verdictPl: skippedCount > 0
-        ? `Audyt deterministyczny (darmowe API chwilowo zajęte): ${completedCount} ukończonych, ${skippedCount} bezpiecznie pominiętych — zalecana weryfikacja małych plików docelowych.`
-        : `Audyt deterministyczny: system stabilny (${completedCount} ukończonych, 0 kolizji Git). Kolejka kontynuuje pracę 24/7.`,
+      harmonyScore: detHarmony,
+      lateralFindings: lateral.findings,
+      verdictPl: lateral.findings.length > 0
+        ? `Audyt deterministyczny: wykryto ${lateral.findings.length} niespójność(-ci) międzymodułową(-ych) do poprawy.`
+        : skippedCount > 0
+          ? `Audyt deterministyczny (darmowe API chwilowo zajęte): ${completedCount} ukończonych, ${skippedCount} bezpiecznie pominiętych — zalecana weryfikacja małych plików docelowych.`
+          : `Audyt deterministyczny: system stabilny i harmonijny (${completedCount} ukończonych, 0 kolizji Git). Kolejka kontynuuje pracę 24/7.`,
       facts: [],
       lessons: [],
       imperfections: [],
@@ -203,6 +224,15 @@ export async function runSupervisorReviewCycle({
   }
 
   const coherenceScore = Math.max(0, Math.min(100, Math.round(Number(parsed.coherenceScore ?? 80))));
+  const defaultHarmony = Math.max(40, Math.min(98, 92 - lateral.findings.length * 12));
+  const harmonyScore = Math.max(0, Math.min(100, Math.round(Number(parsed.harmonyScore ?? defaultHarmony))));
+  const lateralFindings = [
+    ...lateral.findings,
+    ...(Array.isArray(parsed.lateralFindings) ? parsed.lateralFindings.map((x) => String(x || "").trim()).filter(Boolean) : []),
+  ]
+    .map((x) => String(redactDeep(x).value || "").slice(0, 220))
+    .filter((v, idx, arr) => arr.indexOf(v) === idx)
+    .slice(0, 8);
   const verdictPl = String(redactDeep(String(parsed.verdictPl || "Brak uwag krytycznych.")).value).slice(0, 420);
 
   let factsAdded = 0;
@@ -282,7 +312,7 @@ export async function runSupervisorReviewCycle({
       category: "supervisor_auto",
       targetFiles,
       verifyTestFile,
-      priorityFront: false,
+      priorityFront: true,
     });
     if (enq?.ok && enq.task) {
       queuedTasks.push({ id: enq.task.id, title: enq.task.title, verifyTestFile });
@@ -323,6 +353,8 @@ export async function runSupervisorReviewCycle({
     usedLlm,
     reviewerModel,
     coherenceScore,
+    harmonyScore,
+    lateralFindings,
     verdictPl,
     factsAdded,
     lessonsAdded,

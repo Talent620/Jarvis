@@ -30,9 +30,14 @@ import {
   healRepoAndWorktrees,
   resolveFastLocalBin,
 } from "./self-heal-watchdog.mjs";
+import {
+  analyzeModulePurposeAndFit,
+  createLiveJarvisBundleSyncer,
+  validateArchitecturalHarmony,
+} from "./architecture-harmony.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
-const CATALOG_SCHEMA_VERSION = "2.2.0";
+const CATALOG_SCHEMA_VERSION = "2.3.0";
 const MAX_HISTORY_KEEP = 60;
 const DEFAULT_COOLDOWN_POLL_MS = 2 * 60_000;
 const DEFAULT_WAIT_MS = 60_000;
@@ -394,13 +399,45 @@ const CATEGORY_SPECS = [
       ["Test zachowania struktury config po aktualizacji patch", "Sprawdź, że costPolicy zawsze pozostaje 'zero_cost'."],
     ],
   },
+  {
+    id: "system_harmony_bridges",
+    labelPl: "Mosty harmonii międzymodułowej JARVIS",
+    targetFiles: ["src/lib/localToolCommands.ts", "tests/localToolCommands.punctuation.test.ts"],
+    verifyTestFile: "tests/localToolCommands.punctuation.test.ts",
+    items: [
+      ["Parzystość ui_command między parserem a App.tsx", "Zweryfikuj i dopisz test spójności komend UI: każda akcja zwracana jako ui_command musi mieć realną obsługę w src/App.tsx."],
+      ["Wyciszenie głosu Live bez echa TTS", "Potwierdź testami, że komendy wyciszania głosu zwracają voice_stop przed filtrami negacji i nie aktywują klawiszy multimediów OS."],
+      ["Rozdział nawigacji wewnętrznej od osobnych okien", "Zweryfikuj flagę separate dla otwierania modułów z dopiskiem 'w osobnym oknie' vs zwykłym otwarciem widoku."],
+      ["Spójność czystego ASCII po foldBasicPl", "Sprawdź, że żaden wzorzec testujący zmienną f nie zawiera polskich znaków diakrytycznych ani zduplikowanych alternacji."],
+      ["Most komend diagnostyki z hardware_health", "Zweryfikuj naturalne polskie pytania o stan komputera, RAM i dysk prowadzące do hardware_health bez fałszywych trafień."],
+      ["Ochrona negacji przy zachowaniu stop", "Dopisz test potwierdzający, że przeczenia typu 'nie usuwaj/nie otwieraj/anuluj' zwracają null, a 'zamilcz' wycisza głos."],
+      ["Spójność komend Forge w rozmowie głosowej", "Zweryfikuj komendy otwierania okna Forge, sprawdzania statusu kolejki 24/7 i pytania o dobór modelu."],
+      ["Most prywatności: tryb incognito i bez cenzury", "Przetestuj brak kolizji między włączaniem/wyłączaniem trybu incognito oraz trybu bez ograniczeń."],
+      ["Most pamięci Google Drive i statusu", "Zweryfikuj spójne dopasowanie komend synchronizacji i sprawdzania stanu pamięci w chmurze."],
+      ["Most sterowania układem Command Center", "Sprawdź poprawność komend przełączania presetów focus/standard/operator/mission/research/developer."],
+      ["Most audio Bluetooth/Jabra i głośności", "Zweryfikuj brak kolizji między regulacją głośności, przełączeniem na Jabra a wyciszeniem głosu JARVIS-a."],
+      ["Most Google Colab bez przeglądarki", "Przetestuj warianty łączenia, sprawdzania statusu i rozłączania autonomicznego Google Colab."],
+      ["Most dziennika cofania Sovereign Undo", "Zweryfikuj komendy głosowe cofania ostatniej operacji oraz sprawdzania statusu dziennika akcji."],
+      ["Most multimediów OS bez konfliktu z głosem", "Potwierdź, że pauza/następny/poprzedni/zatrzymaj odtwarzanie trafiają w desktop_media bez przechwycenia voice_stop."],
+      ["Most bezpiecznego kalkulatora 0 ms", "Sprawdź brak kolizji zapytań 'policz 2+2' i 'oblicz 15% z 200' z komendami systemowymi."],
+      ["Most wyszukiwania plików lokalnych", "Zweryfikuj bezpieczne dopasowanie listowania pulpitu/pobranych i wyszukiwania plików po nazwie."],
+      ["Most Daily Free Improver i kolejki 24/7", "Przetestuj rozdział poleceń dziennego ulepszacza od przełącznika ciągłej kolejki 24/7."],
+      ["Most zamka głosowego właściciela", "Zweryfikuj warianty włączania, wyłączania i statusu voice_owner_lock bez duplikatów."],
+      ["Most asystowanego logowania i /fix", "Sprawdź brak kolizji polecenia 'zaloguj mnie do...' z komendą '/fix ...' i 'dodaj zadanie:'."],
+      ["Most odporności parsera na szum Whisper", "Zweryfikuj odporność na wielokropki, powtórzone znaki zapytania i długie wypowiedzi konwersacyjne."],
+    ],
+  },
 ];
 
 export function buildMonthLongPromptCatalog(epoch = 1) {
   const out = [];
+  const maxItems = CATEGORY_SPECS.reduce((mx, c) => Math.max(mx, c.items.length), 0);
   let order = 1;
-  for (const cat of CATEGORY_SPECS) {
-    for (let i = 0; i < cat.items.length; i += 1) {
+  // Przeplot Round-Robin między wszystkimi kategoriami — Forge równomiernie rozwija cały system
+  // zamiast wykonywać 20 zadań z rzędu w jednym pliku.
+  for (let i = 0; i < maxItems; i += 1) {
+    for (const cat of CATEGORY_SPECS) {
+      if (i >= cat.items.length) continue;
       const [title, detail] = cat.items[i];
       const suffix = epoch > 1 ? ` (Epoka audytu #${epoch})` : "";
       const safeId = `${cat.id}_${String(i + 1).padStart(2, "0")}_e${epoch}`;
@@ -416,8 +453,8 @@ export function buildMonthLongPromptCatalog(epoch = 1) {
           `Cel: ${detail}\n` +
           `Pliki docelowe: ${cat.targetFiles.join(", ")}\n` +
           `Test weryfikacyjny: ${cat.verifyTestFile}\n` +
-          `WYMAGANIE WYKONANIA: Wprowadź realną, minimalną zmianę przez edit_file (dodaj brakujący przypadek/usprawnienie w pliku docelowym ORAZ/LUB dopisz nowy test regresyjny it(...) w pliku testowym potwierdzający to zachowanie), uruchom npx vitest run --maxWorkers=1 ${cat.verifyTestFile} i po zielonym wyniku wywołaj finish_task.\n` +
-          `Zasady: rób minimalny, bezpieczny diff wyłącznie w plikach docelowych lub dedykowanym pliku testowym. ` +
+          `WYMAGANIE WYKONANIA: Wprowadź realną, minimalną zmianę przez edit_file (dodaj brakujący przypadek/usprawnienie w pliku docelowym ORAZ/LUB dopisz nowy test regresyjny it(...) bezpośrednio w pliku testowym ${cat.verifyTestFile}), uruchom npx vitest run --maxWorkers=1 ${cat.verifyTestFile} i po zielonym wyniku wywołaj finish_task.\n` +
+          `Zasady: rób minimalny, bezpieczny diff wyłącznie w plikach z listy targetFiles/verifyTestFile (NIE twórz osieroconych nowych plików). ` +
           `NIE modyfikuj android/app/capacitor.build.gradle, android/capacitor.settings.gradle, package-lock.json, electron-builder.json ani plików .env. ` +
           `Zachowaj 100% kompatybilności ES2019 (zero lookbehind, \\p{...}, .replaceAll(), .at()). Zero wycieków sekretów.`,
         targetFiles: [...cat.targetFiles],
@@ -429,6 +466,7 @@ export function buildMonthLongPromptCatalog(epoch = 1) {
         lastModel: null,
         lastCommitSha: null,
         changedFiles: [],
+        harmonyRationale: null,
         updatedAt: null,
         finishedAt: null,
       });
@@ -496,15 +534,16 @@ export function loadNonstopQueueState(repoRoot) {
       }
       const migrated = freshCatalog.map((fresh) => {
         const prev = prevById.get(fresh.id);
-        if (prev && prev.status === "COMPLETED") {
+        if (prev && (prev.status === "COMPLETED" || prev.status === "READY_TO_APPLY")) {
           return {
             ...fresh,
-            status: "COMPLETED",
+            status: prev.status,
             attempts: Number(prev.attempts || 1),
-            lastError: null,
+            lastError: prev.lastError || null,
             lastModel: prev.lastModel || null,
             lastCommitSha: prev.lastCommitSha || null,
             changedFiles: Array.isArray(prev.changedFiles) ? prev.changedFiles : [],
+            harmonyRationale: prev.harmonyRationale || null,
             updatedAt: prev.updatedAt || null,
             finishedAt: prev.finishedAt || null,
           };
@@ -579,7 +618,7 @@ function runCommandAsync(bin, args, cwd, timeoutMs = 90_000) {
   });
 }
 
-function defaultVerifyRunner({ worktreePath, changedFiles, verifyTestFile }) {
+function defaultVerifyRunner({ repoRoot, worktreePath, changedFiles, verifyTestFile, task }) {
   return (async () => {
     const protectedHits = changedFiles
       .map((f) => (typeof f === "string" ? f : f?.path || ""))
@@ -601,15 +640,43 @@ function defaultVerifyRunner({ worktreePath, changedFiles, verifyTestFile }) {
       };
     }
 
-    const lintTargets = changedFiles
+    // Bramka Harmonii Architektonicznej i Anty-Slopu (brak osieroconych plików, zachowanie eksportów,
+    // brak duplikatów regex, brak ogonków po foldBasicPl, spójność ui_command z App.tsx).
+    const harmony = validateArchitecturalHarmony({
+      repoRoot: repoRoot || worktreePath,
+      worktreePath,
+      changedFiles,
+      task,
+    });
+    if (!harmony.ok) {
+      return {
+        ok: false,
+        stage: "harmony",
+        output: harmony.violations.map((v) => `[${v.rule}] ${v.file}: ${v.detail}`).join("\n"),
+      };
+    }
+
+    const changedPaths = changedFiles
       .filter((f) => f && f.action !== "deleted")
-      .map((f) => (typeof f === "string" ? f : f.path))
+      .map((f) => (typeof f === "string" ? f : f.path));
+
+    const lintTargets = changedPaths
       .filter((p) => /\.(?:ts|tsx|js|jsx|mjs)$/.test(p) && fs.existsSync(path.join(worktreePath, p)));
     if (lintTargets.length > 0) {
       const eslintBin = resolveFastLocalBin(worktreePath, "eslint");
       const eslintRes = await runCommandAsync(eslintBin.cmd, [...eslintBin.prefixArgs, ...lintTargets], worktreePath, 60_000);
       if (!eslintRes.ok) {
         return { ok: false, stage: "eslint", output: eslintRes.output || "ESLint zwrócił błąd." };
+      }
+    }
+
+    // Kontrakty typów TypeScript na styku między modułami, gdy zmieniono plik w src/
+    const touchesSrcTs = changedPaths.some((p) => p.startsWith("src/") && /\.(?:ts|tsx)$/.test(p));
+    if (touchesSrcTs && fs.existsSync(path.join(worktreePath, "tsconfig.json"))) {
+      const tscBin = resolveFastLocalBin(worktreePath, "tsc");
+      const tscRes = await runCommandAsync(tscBin.cmd, [...tscBin.prefixArgs, "-b", "--pretty", "false"], worktreePath, 75_000);
+      if (!tscRes.ok) {
+        return { ok: false, stage: "tsc", output: tscRes.output || "TypeScript (tsc -b) zwrócił błąd kontraktów typów." };
       }
     }
 
@@ -626,7 +693,7 @@ function defaultVerifyRunner({ worktreePath, changedFiles, verifyTestFile }) {
       }
     }
 
-    return { ok: true, stage: "verified", output: "ES2019 + Skan sekretów + ESLint + Vitest PASS" };
+    return { ok: true, stage: "verified", output: "ES2019 + Skan sekretów + Harmonia + ESLint + TSC + Vitest PASS" };
   })();
 }
 
@@ -694,6 +761,7 @@ export function createNonstopAutonomousQueue({
   let nextAllowedRunAt = 0;
   let liveActivity = null;
   let activeWorktreePath = null;
+  const jarvisSyncer = createLiveJarvisBundleSyncer({ repoRoot: root });
 
   const recordHealActions = (actions = []) => {
     if (!Array.isArray(actions) || actions.length === 0) return;
@@ -892,6 +960,7 @@ export function createNonstopAutonomousQueue({
           }
         : null,
       selfHealStats: state.selfHealStats || { totalHeals: 0, lastHealAt: null, recentHeals: [] },
+      liveJarvisSync: jarvisSyncer.getSyncStatus(),
       lastSummary: state.lastSummary,
       quotaStatus,
       upcomingTasks,
@@ -1097,19 +1166,29 @@ export function createNonstopAutonomousQueue({
         storageDir,
         taskId: `nsq-${task.id}-${Date.now().toString(36)}`,
       });
+      // Synteza myśli architektonicznej (PO CO moduł istnieje + Z CZYM się łączy + niezmienniki)
+      const harmonyAnalysis = analyzeModulePurposeAndFit({
+        repoRoot: root,
+        targetFiles: task.targetFiles,
+        title: task.title,
+        goal: task.prompt,
+      });
+      task.harmonyRationale = harmonyAnalysis.harmonyRationale;
+
       activeWorktreePath = worktree.worktreePath;
       liveActivity = {
         taskId: task.id,
         title: task.title,
         categoryLabelPl: task.categoryLabelPl || task.category,
         phase: "scouting",
-        stepLabelPl: "Analiza repozytorium i testu bazowego…",
+        stepLabelPl: "Analiza celowości modułu („po co i z czym”) oraz testu bazowego…",
         activeModel: "qwen/qwen4-35b-a3b",
-        lastToolAction: "createIsolatedWorktree",
+        lastToolAction: "analyzeModulePurposeAndFit",
         startedAt: new Date().toISOString(),
         elapsedSec: 0,
         modifiedFiles: [],
         liveDiffText: "",
+        harmonyRationale: harmonyAnalysis.harmonyRationale,
       };
 
       // Detektor uszkodzonego testu bazowego na czystym HEAD (auto-naprawa zamiast mielenia 20 iteracji!)
@@ -1129,7 +1208,8 @@ export function createNonstopAutonomousQueue({
       }
 
       const guardBlock = buildGuardrailPromptBlock(loadGuardrailConfig(root));
-      let activeGoal = guardBlock ? `${guardBlock}\n\n${task.prompt}` : task.prompt;
+      const basePromptWithHarmony = `${harmonyAnalysis.harmonyBriefPrompt}\n\n${task.prompt}`;
+      let activeGoal = guardBlock ? `${guardBlock}\n\n${basePromptWithHarmony}` : basePromptWithHarmony;
       if (baselineBroken) {
         activeGoal =
           `[AUTO-NAPRAWA TESTU BAZOWEGO — PRIORYTET]\n` +
@@ -1236,6 +1316,7 @@ export function createNonstopAutonomousQueue({
         await refreshLiveDiff(worktree.worktreePath);
 
         const verifyRes = await verifyRunner({
+          repoRoot: root,
           worktreePath: worktree.worktreePath,
           changedFiles,
           verifyTestFile: task.verifyTestFile,
@@ -1299,6 +1380,14 @@ export function createNonstopAutonomousQueue({
               task.lastCommitSha = cRes.sha;
               state.lastCommitSha = cRes.sha;
               commitNote = `, commit ${cRes.sha}`;
+              const syncRes = jarvisSyncer.triggerSync({
+                commitSha: cRes.sha,
+                taskTitle: task.title,
+                changedFiles: cRes.committedPaths,
+              });
+              if (syncRes.triggered) {
+                commitNote += ", Hot-Sync JARVIS uruchomiony";
+              }
             } else if (!cRes.ok && cRes.reason && cRes.reason !== "no_safe_paths") {
               commitNote = `, commit pominięty: ${String(cRes.reason).slice(0, 80)}`;
             }

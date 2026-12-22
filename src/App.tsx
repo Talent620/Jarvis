@@ -935,6 +935,52 @@ export default function App() {
   const onTipAction = (actionId: string) => { setTip(null); commands.find((c) => c.id === actionId)?.run(); };
   const showFaq = route.screen === "faq"; const setShowFaq = screenSetter("faq");
   const [booting, setBooting] = useState(true); // ładne „włączanie" przy starcie
+  const [liveUpgradeNotice, setLiveUpgradeNotice] = useState<{ sha: string; title: string } | null>(null);
+  const initialSyncedShaRef = useRef<string | null>(null);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  useEffect(() => {
+    if (!isDesktop()) return;
+    const touch = () => { lastActivityAtRef.current = Date.now(); };
+    window.addEventListener("pointerdown", touch, { passive: true });
+    window.addEventListener("keydown", touch, { passive: true });
+    let cancelled = false;
+    const pollSync = async () => {
+      try {
+        const { fetchNonstopQueueStatus } = await import("./lib/forgeClient");
+        const st = await fetchNonstopQueueStatus();
+        if (cancelled || !st?.ok || !st.liveJarvisSync) return;
+        const sha = st.liveJarvisSync.lastSyncedCommitSha;
+        if (!sha) return;
+        if (initialSyncedShaRef.current === null) {
+          initialSyncedShaRef.current = sha;
+          return;
+        }
+        if (st.liveJarvisSync.status === "synced" && sha !== initialSyncedShaRef.current) {
+          const alreadyReloaded = (() => {
+            try { return sessionStorage.getItem("jarvis.liveSyncReloadedSha") === sha; } catch { return false; }
+          })();
+          if (alreadyReloaded) return;
+          setLiveUpgradeNotice({ sha, title: st.liveJarvisSync.lastSyncedTitle || "Ulepszenie JARVIS Forge" });
+          const idleMs = Date.now() - lastActivityAtRef.current;
+          if (!busy && !showLive && !showForge && !micOn && !pendingConsent && idleMs >= 20_000) {
+            try { sessionStorage.setItem("jarvis.liveSyncReloadedSha", sha); } catch { /* ignore */ }
+            window.location.reload();
+          }
+        }
+      } catch {
+        // Cicha odporność gdy demon Forge jest chwilowo wyłączony
+      }
+    };
+    const startTimer = setTimeout(() => { void pollSync(); }, 8000);
+    const interval = setInterval(() => { void pollSync(); }, 25_000);
+    return () => {
+      cancelled = true;
+      clearTimeout(startTimer);
+      clearInterval(interval);
+      window.removeEventListener("pointerdown", touch);
+      window.removeEventListener("keydown", touch);
+    };
+  }, [busy, showLive, showForge, micOn, pendingConsent]);
   // null = sprawdzam aktywację; true/false = wynik. Brama licencji przed całą apką.
   const [licensed, setLicensed] = useState<boolean | null>(licenseRequired() ? null : true);
   const [licInfo, setLicInfo] = useState<LicenseInfo | null>(null); // do statusu trialu/wygaśnięcia
@@ -1526,22 +1572,30 @@ export default function App() {
             setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: rep.summaryText } : x)));
           }).catch(() => {});
           out = "🆓 Sprawdzam status wszystkich darmowych API (0 zł)…";
+        } else if (uiAct.type === "voice_stop") {
+          stopSpeaking();
+          out = "🔇 Wyciszono bieżącą wypowiedź głosową JARVIS-a.";
         } else if (uiAct.type === "open_module_window") {
           const targetMod = String(uiAct.moduleId || "forge");
           const label = String(uiAct.label || targetMod);
-          void import("./lib/windowRegistry").then(async ({ openModuleSmart }) => {
-            const res = await openModuleSmart(targetMod, {
-              forceSeparate: true,
-              fallbackInCurrentWindow: () => {
-                openScreen(targetMod);
-              },
-            });
-            const msg = res.mode === "separate"
-              ? `🪟 Otworzyłem **${label}** w osobnym oknie desktopowym.`
-              : `🪟 Przełączyłem do modułu **${label}** w bieżącym oknie.`;
-            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
-          }).catch(() => {});
-          out = `🪟 Otwieram **${label}** w osobnym oknie…`;
+          if (uiAct.separate === false && targetMod !== "forge") {
+            openScreen(targetMod);
+            out = `🪟 Przełączyłem do modułu **${label}**.`;
+          } else {
+            void import("./lib/windowRegistry").then(async ({ openModuleSmart }) => {
+              const res = await openModuleSmart(targetMod, {
+                forceSeparate: true,
+                fallbackInCurrentWindow: () => {
+                  openScreen(targetMod);
+                },
+              });
+              const msg = res.mode === "separate"
+                ? `🪟 Otworzyłem **${label}** w osobnym oknie desktopowym.`
+                : `🪟 Przełączyłem do modułu **${label}** w bieżącym oknie.`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }).catch(() => {});
+            out = `🪟 Otwieram **${label}** w osobnym oknie…`;
+          }
         } else if (uiAct.type === "window_manager") {
           void import("./lib/desktop").then(async ({ listModuleWindowsOnPc }) => {
             const wins = await listModuleWindowsOnPc();
@@ -1708,7 +1762,8 @@ export default function App() {
         { id: userId, role: "user", text, createdAt: Date.now() },
         { id: replyId, role: "assistant", text: out, tools: [localCmd.name], createdAt: Date.now() },
       ]);
-      if (store.settings.speak) void speak(out, store.settings).catch(() => {});
+      const silentUiCmd = localCmd.name === "ui_command" && localCmd.input?.type === "voice_stop";
+      if (store.settings.speak && !silentUiCmd) void speak(out, store.settings).catch(() => {});
       return;
     }
 
@@ -3076,6 +3131,29 @@ export default function App() {
         <Suspense fallback={null}>
           <Boot onDone={() => setBooting(false)} />
         </Suspense>
+      )}
+      {liveUpgradeNotice && (
+        <div className="jarvis-live-upgrade-pill" role="status" data-testid="jarvis-live-upgrade-pill">
+          <span>✨ Forge dodał do JARVIS: <strong>{liveUpgradeNotice.title}</strong> (<code>{liveUpgradeNotice.sha}</code>)</span>
+          <button
+            type="button"
+            className="jarvis-live-upgrade-btn"
+            onClick={() => {
+              try { sessionStorage.setItem("jarvis.liveSyncReloadedSha", liveUpgradeNotice.sha); } catch { /* ignore */ }
+              window.location.reload();
+            }}
+          >
+            Załaduj teraz ↻
+          </button>
+          <button
+            type="button"
+            className="jarvis-live-upgrade-close"
+            aria-label="Zamknij powiadomienie o aktualizacji"
+            onClick={() => setLiveUpgradeNotice(null)}
+          >
+            ×
+          </button>
+        </div>
       )}
       {zenMode && (
         <button

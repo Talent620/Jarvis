@@ -1482,8 +1482,30 @@ export interface ForgeNonstopQueueTask {
   lastModel?: string | null;
   lastCommitSha?: string | null;
   changedFiles?: string[];
+  harmonyRationale?: ForgeHarmonyRationale | null;
   updatedAt?: string | null;
   finishedAt?: string | null;
+}
+
+export interface ForgeHarmonyRationale {
+  primaryFile: string;
+  subsystemPl: string;
+  purposePl: string;
+  whyThisTaskPl: string;
+  callers: string[];
+  dependencies: string[];
+  exportedSymbols: string[];
+  invariantsPl: string[];
+}
+
+export interface ForgeLiveJarvisSyncStatus {
+  status: "idle" | "building" | "synced" | "error";
+  lastSyncedCommitSha: string | null;
+  lastSyncedTitle: string | null;
+  lastSyncedAt: string | null;
+  syncedCount: number;
+  lastDurationMs: number | null;
+  lastError: string | null;
 }
 
 export interface ForgeQuotaTelemetryItem {
@@ -1521,6 +1543,8 @@ export interface ForgeSupervisorReport {
   usedLlm?: boolean;
   reviewerModel?: string;
   coherenceScore?: number;
+  harmonyScore?: number;
+  lateralFindings?: string[];
   verdictPl?: string;
   factsAdded?: number;
   lessonsAdded?: number;
@@ -1540,6 +1564,7 @@ export interface ForgeLiveActivity {
   elapsedSec: number;
   modifiedFiles: string[];
   liveDiffText: string;
+  harmonyRationale?: ForgeHarmonyRationale | null;
 }
 
 export interface ForgeSelfHealStats {
@@ -1616,6 +1641,7 @@ export interface ForgeNonstopQueueStatus {
   quotaTelemetry?: ForgeQuotaTelemetryItem[];
   liveActivity?: ForgeLiveActivity | null;
   selfHealStats?: ForgeSelfHealStats;
+  liveJarvisSync?: ForgeLiveJarvisSyncStatus;
   lastSummary?: string | null;
   quotaStatus?: {
     anyReadyNow: boolean;

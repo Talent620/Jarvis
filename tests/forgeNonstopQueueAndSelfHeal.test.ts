@@ -184,14 +184,14 @@ describe("Samonaprawiająca się pula darmowych modeli Forge (0,00 PLN)", () => 
 });
 
 describe("Miesięczna kolejka Non-Stop 24/7 (0,00 PLN) z checkpointami i przełącznikiem 1-klik", () => {
-  it("ma 240 unikalnych zadań w 12 kategoriach i generuje kolejną epokę audytu", () => {
-    expect(MONTH_LONG_PROMPT_CATALOG.length).toBe(240);
+  it("ma 260 unikalnych zadań w 13 kategoriach (Round-Robin) i generuje kolejną epokę audytu", () => {
+    expect(MONTH_LONG_PROMPT_CATALOG.length).toBe(260);
     const ids = new Set(MONTH_LONG_PROMPT_CATALOG.map((t: { id: string }) => t.id));
-    expect(ids.size).toBe(240);
+    expect(ids.size).toBe(260);
     const cats = new Set(MONTH_LONG_PROMPT_CATALOG.map((t: { category: string }) => t.category));
-    expect(cats.size).toBe(12);
+    expect(cats.size).toBe(13);
     const epoch2 = buildMonthLongPromptCatalog(2);
-    expect(epoch2.length).toBe(240);
+    expect(epoch2.length).toBe(260);
     expect(epoch2[0].id).toContain("_e2");
   });
 
@@ -481,7 +481,7 @@ describe("Forge 10.5 — Nowe narzędzia ACI, modele free (SiliconFlow/Nemotron 
       }, null, 2));
       const q = createNonstopAutonomousQueue({ repoRoot: repo, providerPool: null });
       const st = q.getStatus();
-      expect(st.counts.total).toBe(241); // 240 katalogowych + 1 custom
+      expect(st.counts.total).toBe(261); // 260 katalogowych + 1 custom
       expect(st.counts.completed).toBe(1);
       expect(st.counts.skippedSafe).toBe(0);
       expect(st.upcomingTasks[0].id).toBe("custom_123");

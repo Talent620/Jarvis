@@ -25,6 +25,7 @@ import {
   inspectRecentForgeCommits,
   safeRevertForgeCommit,
 } from "./self-heal-watchdog.mjs";
+import { analyzeModulePurposeAndFit } from "./architecture-harmony.mjs";
 import {
   getHarnessesAndAccountsStatus,
   launchInteractiveHarnessLogin,
@@ -289,7 +290,6 @@ export function createForgeServer({
     timeoutMs = 210_000,
     task = null,
     preferredRoleModelPivot = false,
-    allowBaselineTestFix = false,
     onEvent = null,
   }) => {
     try {
@@ -306,7 +306,7 @@ export function createForgeServer({
         useWorktree: false,
         adaptive: true,
         leanSimple: true,
-        protectExistingTests: !allowBaselineTestFix,
+        protectExistingTests: false,
         preferredProvider: preferredRoleModelPivot ? "nvidia" : null,
         preferredModel: preferredRoleModelPivot ? "nvidia/nemotron-3-ultra-550b-a55b" : null,
         maxIterations: 20,
@@ -320,7 +320,7 @@ export function createForgeServer({
       const quotaExhausted =
         !ok &&
         (resRun.pendingDecision?.kind === "no_free_provider" ||
-          /429|rate.?limit|quota|wszyscy kandydaci|brak dostępnego|resource_exhausted/i.test(errText));
+          /\b429\b|rate[-_ ]?limit|resource_exhausted|no_free_provider|brak dostępnego darmowego|wszyscy kandydaci.*zawiedli/i.test(errText));
       const firstUsed = Array.isArray(resRun.providersUsed) && resRun.providersUsed.length ? String(resRun.providersUsed[0]) : "";
       const usedSlash = firstUsed.indexOf("/");
       const realProvider = resRun._checkpoint?.lastDevProvider || (usedSlash > 0 ? firstUsed.slice(0, usedSlash) : null) || resRun.activeExecutor?.provider || null;
@@ -622,6 +622,26 @@ export function createForgeServer({
       // --- NON-STOP 24/7 AUTONOMOUS FREE-TIER QUEUE (0,00 PLN) ---
       if (req.method === "GET" && pathname === "/api/nonstop-queue/status") {
         sendJson(req, res, 200, nonstopQueue.getStatus());
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/jarvis-sync/status") {
+        const nq = nonstopQueue.getStatus();
+        sendJson(req, res, 200, { ok: true, liveJarvisSync: nq.liveJarvisSync || null });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/harmony/analyze") {
+        const relFile = String(urlObj.searchParams.get("file") || "").trim();
+        const goal = String(urlObj.searchParams.get("goal") || "").trim();
+        const title = String(urlObj.searchParams.get("title") || "").trim();
+        const out = analyzeModulePurposeAndFit({
+          repoRoot: rootDefault,
+          targetFiles: relFile ? [relFile] : [],
+          title,
+          goal,
+        });
+        sendJson(req, res, 200, { ok: true, ...out });
         return;
       }
 
