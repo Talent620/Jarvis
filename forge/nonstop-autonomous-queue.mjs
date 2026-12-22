@@ -25,12 +25,20 @@ import {
 } from "./worktree.mjs";
 import { buildGuardrailPromptBlock, loadGuardrailConfig, validateWorktreeSafety } from "./guardrail-prompts.mjs";
 import { diagnoseFailureForRetry, runSupervisorReviewCycle } from "./supervisor-critic.mjs";
+import {
+  checkBaselineTestHealth,
+  healRepoAndWorktrees,
+  resolveFastLocalBin,
+} from "./self-heal-watchdog.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
 const CATALOG_SCHEMA_VERSION = "2.2.0";
 const MAX_HISTORY_KEEP = 60;
 const DEFAULT_COOLDOWN_POLL_MS = 2 * 60_000;
 const DEFAULT_WAIT_MS = 60_000;
+const DEFAULT_FAST_PAUSE_SEC = 12;
+const DEFAULT_THROTTLED_PAUSE_SEC = 55;
+const RUNNER_CIRCUIT_BREAKER_MS = 220_000;
 
 export const PROTECTED_FILES = [
   "android/app/capacitor.build.gradle",
@@ -444,7 +452,7 @@ function createDefaultState() {
       enabled: true,
       autoApplyVerified: true,
       autoCommitVerified: true,
-      pauseBetweenTasksSec: 45,
+      pauseBetweenTasksSec: DEFAULT_FAST_PAUSE_SEC,
       maxRepairAttempts: 1,
       costPolicy: "zero_cost",
     },
@@ -456,6 +464,7 @@ function createDefaultState() {
     lastSupervisorReport: null,
     completedSinceSupervisor: 0,
     consecutiveSkipped: 0,
+    selfHealStats: { totalHeals: 0, lastHealAt: null, recentHeals: [] },
     lastSummary: `Kolejka ${catalog.length} zadań (0,00 PLN) gotowa do wielodniowej pracy non-stop.`,
     checkpoint: null,
     tasks: catalog,
@@ -597,14 +606,21 @@ function defaultVerifyRunner({ worktreePath, changedFiles, verifyTestFile }) {
       .map((f) => (typeof f === "string" ? f : f.path))
       .filter((p) => /\.(?:ts|tsx|js|jsx|mjs)$/.test(p) && fs.existsSync(path.join(worktreePath, p)));
     if (lintTargets.length > 0) {
-      const eslintRes = await runCommandAsync("npx", ["eslint", ...lintTargets], worktreePath, 60_000);
+      const eslintBin = resolveFastLocalBin(worktreePath, "eslint");
+      const eslintRes = await runCommandAsync(eslintBin.cmd, [...eslintBin.prefixArgs, ...lintTargets], worktreePath, 60_000);
       if (!eslintRes.ok) {
         return { ok: false, stage: "eslint", output: eslintRes.output || "ESLint zwrócił błąd." };
       }
     }
 
     if (verifyTestFile && fs.existsSync(path.join(worktreePath, verifyTestFile))) {
-      const vitestRes = await runCommandAsync("npx", ["vitest", "run", "--maxWorkers=1", verifyTestFile], worktreePath, 90_000);
+      const vitestBin = resolveFastLocalBin(worktreePath, "vitest");
+      const vitestRes = await runCommandAsync(
+        vitestBin.cmd,
+        [...vitestBin.prefixArgs, "run", "--maxWorkers=1", verifyTestFile],
+        worktreePath,
+        90_000,
+      );
       if (!vitestRes.ok) {
         return { ok: false, stage: "vitest", output: vitestRes.output || "Vitest zwrócił błąd." };
       }
@@ -669,10 +685,79 @@ export function createNonstopAutonomousQueue({
 } = {}) {
   const root = path.resolve(repoRoot || process.cwd());
   const state = loadNonstopQueueState(root);
+  if (!state.selfHealStats) {
+    state.selfHealStats = { totalHeals: 0, lastHealAt: null, recentHeals: [] };
+  }
   let running = false;
   let supervisorBusy = false;
   let timer = null;
   let nextAllowedRunAt = 0;
+  let liveActivity = null;
+  let activeWorktreePath = null;
+
+  const recordHealActions = (actions = []) => {
+    if (!Array.isArray(actions) || actions.length === 0) return;
+    const nowIso = new Date().toISOString();
+    state.selfHealStats.totalHeals = Number(state.selfHealStats.totalHeals || 0) + actions.length;
+    state.selfHealStats.lastHealAt = nowIso;
+    const stamped = actions.map((msg) => ({ at: nowIso, msg: String(msg).slice(0, 220) }));
+    state.selfHealStats.recentHeals = [...stamped, ...(state.selfHealStats.recentHeals || [])].slice(0, 12);
+  };
+
+  const refreshLiveDiff = async (wtPath) => {
+    if (!wtPath) return;
+    try {
+      const dRes = await runCommandAsync("git", ["diff", "-U2", "--no-color"], wtPath, 8000);
+      if (liveActivity && dRes.ok) {
+        liveActivity.liveDiffText = String(redactDeep(dRes.output || "").value || "").slice(0, 4800);
+      }
+    } catch { /* ignore */ }
+  };
+
+  const updateLiveActivity = (patch = {}) => {
+    if (!liveActivity) return;
+    liveActivity = {
+      ...liveActivity,
+      ...patch,
+      elapsedSec: liveActivity.startedAt
+        ? Math.max(0, Math.round((Date.now() - Date.parse(liveActivity.startedAt)) / 1000))
+        : 0,
+    };
+  };
+
+  async function runSelfHealNow() {
+    const activeSet = new Set();
+    if (activeWorktreePath) activeSet.add(activeWorktreePath);
+    const healed = healRepoAndWorktrees(root, { activeWorktreePaths: activeSet });
+    if (healed.healedActions.length > 0) {
+      recordHealActions(healed.healedActions);
+    }
+    let resetStaleRunning = 0;
+    if (!running) {
+      for (const t of state.tasks) {
+        if (t.status === "RUNNING") {
+          t.status = "PENDING";
+          t.updatedAt = new Date().toISOString();
+          resetStaleRunning += 1;
+        }
+      }
+      if (resetStaleRunning > 0) {
+        recordHealActions([`Przywrócono ${resetStaleRunning} przyciętych zadań RUNNING do kolejki PENDING.`]);
+      }
+    }
+    nextAllowedRunAt = 0;
+    if (healed.healedActions.length > 0 || resetStaleRunning > 0) {
+      state.lastSummary = `🛠 Samonaprawa Watchdoga: wykonano ${healed.healedActions.length + resetStaleRunning} akcji naprawczych.`;
+      persist();
+    }
+    return {
+      ok: true,
+      healedActions: healed.healedActions,
+      resetStaleRunning,
+      selfHealStats: state.selfHealStats,
+      status: getStatus(),
+    };
+  }
 
   const persist = () => {
     state.config = { ...state.config, costPolicy: "zero_cost" };
@@ -798,6 +883,15 @@ export function createNonstopAutonomousQueue({
       lastSupervisorReport: state.lastSupervisorReport || null,
       cognitiveStats: getCognitiveStats(),
       quotaTelemetry: getQuotaTelemetryList(),
+      liveActivity: liveActivity
+        ? {
+            ...liveActivity,
+            elapsedSec: liveActivity.startedAt
+              ? Math.max(0, Math.round((Date.now() - Date.parse(liveActivity.startedAt)) / 1000))
+              : 0,
+          }
+        : null,
+      selfHealStats: state.selfHealStats || { totalHeals: 0, lastHealAt: null, recentHeals: [] },
       lastSummary: state.lastSummary,
       quotaStatus,
       upcomingTasks,
@@ -993,48 +1087,153 @@ export function createNonstopAutonomousQueue({
       persist();
 
       const storageDir = path.join(root, ".jarvis-forge");
+      const preHeal = healRepoAndWorktrees(root);
+      if (preHeal.healedActions.length > 0) {
+        recordHealActions(preHeal.healedActions);
+      }
+
       worktree = createIsolatedWorktree({
         repoRoot: root,
         storageDir,
         taskId: `nsq-${task.id}-${Date.now().toString(36)}`,
       });
+      activeWorktreePath = worktree.worktreePath;
+      liveActivity = {
+        taskId: task.id,
+        title: task.title,
+        categoryLabelPl: task.categoryLabelPl || task.category,
+        phase: "scouting",
+        stepLabelPl: "Analiza repozytorium i testu bazowego…",
+        activeModel: "qwen/qwen4-35b-a3b",
+        lastToolAction: "createIsolatedWorktree",
+        startedAt: new Date().toISOString(),
+        elapsedSec: 0,
+        modifiedFiles: [],
+        liveDiffText: "",
+      };
+
+      // Detektor uszkodzonego testu bazowego na czystym HEAD (auto-naprawa zamiast mielenia 20 iteracji!)
+      let baselineBroken = false;
+      if (task.verifyTestFile && !process.env.VITEST) {
+        const baseCheck = await checkBaselineTestHealth({
+          repoRoot: root,
+          worktreePath: worktree.worktreePath,
+          baseHead: worktree.baseHead,
+          verifyTestFile: task.verifyTestFile,
+          runCmdFn: runCommandAsync,
+        });
+        if (!baseCheck.baselineOk) {
+          baselineBroken = true;
+          recordHealActions([`Wykryto uszkodzony test bazowy ${task.verifyTestFile} — włączono tryb auto-naprawy.`]);
+        }
+      }
+
       const guardBlock = buildGuardrailPromptBlock(loadGuardrailConfig(root));
       let activeGoal = guardBlock ? `${guardBlock}\n\n${task.prompt}` : task.prompt;
+      if (baselineBroken) {
+        activeGoal =
+          `[AUTO-NAPRAWA TESTU BAZOWEGO — PRIORYTET]\n` +
+          `Plik testowy ${task.verifyTestFile} obecnie nie przechodzi na czystym HEAD. ` +
+          `Najpierw napraw błędne asercje w ${task.verifyTestFile} zgodnie z rzeczywistym kontraktem kodu źródłowego, ` +
+          `a potem zrealizuj cel zadania:\n${activeGoal}`;
+      }
 
-      const maxRepairs = Math.max(0, Math.min(3, Number(state.config.maxRepairAttempts ?? 2)));
+      const maxRepairs = Math.max(0, Math.min(3, Number(state.config.maxRepairAttempts ?? 1)));
       let passed = false;
       let lastVerifyOutput = "";
       let changedFiles = [];
+      let sawRateLimit = false;
 
       for (let repairAttempt = 0; repairAttempt <= maxRepairs; repairAttempt += 1) {
-        const execRes = await freeMeshRunner({
+        const usePivotModel = repairAttempt > 0;
+        updateLiveActivity({
+          phase: usePivotModel ? "debugging" : "executing",
+          stepLabelPl: usePivotModel
+            ? `Samonaprawa #${repairAttempt} (Cross-Model Pivot na mocniejszy model)…`
+            : "Edycja kodu i uruchamianie testów w izolowanym Worktree…",
+          activeModel: usePivotModel ? "nvidia/nemotron-3-ultra-550b-a55b" : "qwen/qwen4-35b-a3b",
+        });
+
+        let cbTimer = null;
+        const execPromise = freeMeshRunner({
           goal: activeGoal,
           worktreePath: worktree.worktreePath,
           repoRoot: worktree.worktreePath,
           costPolicy: "zero_cost",
           task,
+          preferredRoleModelPivot: usePivotModel,
+          allowBaselineTestFix: baselineBroken,
+          onEvent: (ev) => {
+            if (!ev) return;
+            const nextPatch = {};
+            if (ev.type === "phase_change" || ev.type === "scout_done") {
+              nextPatch.stepLabelPl = String(ev.actionLabel || "").slice(0, 140);
+            }
+            if (ev.type === "tool_result" || ev.type === "tool_call") {
+              nextPatch.lastToolAction = String(ev.actionLabel || ev.toolName || "").slice(0, 120);
+              if (/edit_file|write_file|replace/i.test(String(ev.actionLabel || ev.toolName || ""))) {
+                void refreshLiveDiff(worktree?.worktreePath);
+              }
+            }
+            if (ev.provider || ev.model) {
+              nextPatch.activeModel = [ev.provider, ev.model].filter(Boolean).join("/");
+            }
+            if (Object.keys(nextPatch).length > 0) updateLiveActivity(nextPatch);
+          },
         });
+        const timeoutPromise = new Promise((resolve) => {
+          cbTimer = setTimeout(() => {
+            resolve({ ok: false, error: `Watchdog timeout (${Math.round(RUNNER_CIRCUIT_BREAKER_MS / 1000)} s) — resetuję krok.` });
+          }, RUNNER_CIRCUIT_BREAKER_MS);
+          if (typeof cbTimer.unref === "function") cbTimer.unref();
+        });
+        const execRes = await Promise.race([execPromise, timeoutPromise]);
+        if (cbTimer) clearTimeout(cbTimer);
 
         if (execRes?.provider || execRes?.model) {
           task.lastModel = [execRes.provider, execRes.model].filter(Boolean).join("/");
+          updateLiveActivity({ activeModel: task.lastModel });
         }
 
         if (!execRes?.ok) {
           if (execRes?.quotaExhausted || isQuotaOrNoProviderError(execRes?.error)) {
+            sawRateLimit = true;
             if (worktree) {
               try { cleanupWorktree(worktree); } catch { /* ignore */ }
               worktree = null;
+              activeWorktreePath = null;
             }
+            liveActivity = null;
             running = false;
             enterQuotaWait(task, execRes?.error || "Wyczerpano darmowe limity API podczas pracy.");
             return { ok: true, started: true, pausedForQuota: true, status: getStatus() };
           }
           lastVerifyOutput = String(execRes?.error || "Wykonawca nie ukończył kroku.").slice(0, 1200);
+          if (/Watchdog timeout/i.test(lastVerifyOutput)) {
+            recordHealActions([`Circuit Breaker przerwał zawieszone wywołanie w zadaniu ${task.id}.`]);
+          }
+          if (repairAttempt < maxRepairs) {
+            const diag = diagnoseFailureForRetry({
+              task,
+              stage: "execution",
+              errorOutput: lastVerifyOutput,
+              changedFiles: listWorktreeChanges(worktree),
+              memory,
+            });
+            activeGoal = `${task.prompt}\n\n[AUTO-SAMONAPRAWA + CROSS-MODEL PIVOT ${repairAttempt + 1}/${maxRepairs}]\n${diag}`;
+            continue;
+          }
           break;
         }
 
         changedFiles = listWorktreeChanges(worktree);
         task.changedFiles = changedFiles.map((c) => (typeof c === "string" ? c : c.path));
+        updateLiveActivity({
+          phase: "verifying",
+          stepLabelPl: `Weryfikacja: ES2019 + ESLint + Vitest (${changedFiles.length} plik(ów))…`,
+          modifiedFiles: task.changedFiles,
+        });
+        await refreshLiveDiff(worktree.worktreePath);
 
         const verifyRes = await verifyRunner({
           worktreePath: worktree.worktreePath,
@@ -1122,7 +1321,10 @@ export function createNonstopAutonomousQueue({
         state.lastSummary = `Gotowe do zatwierdzenia w Worktree: "${task.title}" (0,00 PLN).`;
       }
 
-      nextAllowedRunAt = Date.now() + Math.max(5, Number(state.config.pauseBetweenTasksSec || 45)) * 1000;
+      const paceSec = sawRateLimit
+        ? DEFAULT_THROTTLED_PAUSE_SEC
+        : Math.max(5, Math.min(Number(state.config.pauseBetweenTasksSec || DEFAULT_FAST_PAUSE_SEC), 60));
+      nextAllowedRunAt = Date.now() + paceSec * 1000;
       state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
       if (task.status === "COMPLETED") {
         state.completedSinceSupervisor = Number(state.completedSinceSupervisor || 0) + 1;
@@ -1133,6 +1335,8 @@ export function createNonstopAutonomousQueue({
       const shouldAutoObserve =
         Number(state.completedSinceSupervisor || 0) >= 3 ||
         Number(state.consecutiveSkipped || 0) >= 2;
+      activeWorktreePath = null;
+      liveActivity = null;
       running = false;
       persist();
       if (shouldAutoObserve && !process.env.VITEST) {
@@ -1144,6 +1348,8 @@ export function createNonstopAutonomousQueue({
         try { cleanupWorktree(worktree); } catch { /* ignore */ }
         worktree = null;
       }
+      activeWorktreePath = null;
+      liveActivity = null;
       if (isQuotaOrNoProviderError(err)) {
         running = false;
         enterQuotaWait(task, err instanceof Error ? err.message : String(err));
@@ -1192,6 +1398,7 @@ export function createNonstopAutonomousQueue({
     enqueueCustomTask,
     resetTask,
     resetSkippedTasks,
+    runSelfHealNow,
     runSupervisorObserve,
     runTick,
     startScheduler,

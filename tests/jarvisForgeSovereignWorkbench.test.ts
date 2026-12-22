@@ -194,6 +194,24 @@ describe("JARVIS Forge — Sovereign Matrix Workbench: Nawigacja, Presety, Skala
       view.unmount();
     }
   });
+
+  it("renderuje główny kokpit 1-klik, Radar na żywo, Rentgen Zmian X-Ray oraz przełącznik Apex Paid Omni-Router", () => {
+    const view = mount(createElement(ForgeWorkspace, { standalone: true, onClose: () => {} }));
+    try {
+      click(view.host.querySelector('[data-testid="forge-nav-overview"]'));
+      expect(view.host.querySelector('[data-testid="forge-primary-command-deck"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-mega-start-btn"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-self-heal-btn"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-live-radar-panel"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-live-changes-feed"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-pioneer-xray-panel"]')).not.toBeNull();
+      expect(view.host.querySelector('[data-testid="forge-apex-cascade-panel"]')).toBeNull();
+      click(view.host.querySelector('[data-testid="forge-apex-paid-router-toggle"]'));
+      expect(view.host.querySelector('[data-testid="forge-apex-cascade-panel"]')).not.toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
 });
 
 describe("JARVIS Forge — Sovereign Matrix Workbench: Guardrails ES2019 i Zero-Blur CSS", () => {

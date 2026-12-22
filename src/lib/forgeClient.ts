@@ -587,6 +587,8 @@ export async function startAutopilotRun(opts: {
   costPolicy?: ForgeCostPolicy;
   initiatedBy?: "user" | "agent";
   fullAutonomy?: boolean;
+  userApprovedPaid?: boolean;
+  allowCompetitive?: boolean;
   wait?: boolean;
 }): Promise<{
   ok: boolean;
@@ -613,6 +615,8 @@ export async function startAutopilotRun(opts: {
         costPolicy: policy,
         initiatedBy: opts.initiatedBy || "user",
         fullAutonomy: opts.fullAutonomy === true,
+        userApprovedPaid: opts.userApprovedPaid === true,
+        allowCompetitive: opts.allowCompetitive === true,
         wait: opts.wait === true,
         providerKeys: collectJarvisProviderKeys(policy),
       }),
@@ -1524,6 +1528,62 @@ export interface ForgeSupervisorReport {
   checkedAt?: string;
 }
 
+export interface ForgeLiveActivity {
+  taskId: string;
+  title: string;
+  categoryLabelPl: string;
+  phase: string;
+  stepLabelPl: string;
+  activeModel: string;
+  lastToolAction: string;
+  startedAt: string;
+  elapsedSec: number;
+  modifiedFiles: string[];
+  liveDiffText: string;
+}
+
+export interface ForgeSelfHealStats {
+  totalHeals: number;
+  lastHealAt: string | null;
+  recentHeals: Array<{ at: string; msg: string }>;
+}
+
+export interface ForgeRecentCommit {
+  shortSha: string;
+  fullSha: string;
+  subject: string;
+  relTime: string;
+  isAutonomous: boolean;
+  canSafeRevert: boolean;
+  totalAdded: number;
+  totalDeleted: number;
+  filesCount: number;
+  files: Array<{ path: string; added: number; deleted: number; isTest: boolean }>;
+  diffPatch: string;
+}
+
+export type ApexRouterMode = "ultra_codex" | "paid_cloud" | "competitive_dual";
+
+export interface ForgeApexStage {
+  step: number;
+  rolePl: string;
+  model: string;
+  engine: ForgeHarnessId;
+  agyModel: string | null;
+  whyPl: string;
+}
+
+export interface ForgeApexPreview {
+  ok: boolean;
+  mode: ApexRouterMode;
+  costPolicy: ForgeCostPolicy;
+  userApprovedPaidRequired: boolean;
+  competitiveDualWorktree: boolean;
+  sessionBudgetCapUsd: number;
+  estimatedQualityLabelPl: string;
+  stages: ForgeApexStage[];
+}
+
 export interface ForgeNonstopQueueStatus {
   ok: boolean;
   costPolicy: "zero_cost";
@@ -1554,6 +1614,8 @@ export interface ForgeNonstopQueueStatus {
   lastSupervisorReport?: ForgeSupervisorReport | null;
   cognitiveStats?: ForgeCognitiveStats;
   quotaTelemetry?: ForgeQuotaTelemetryItem[];
+  liveActivity?: ForgeLiveActivity | null;
+  selfHealStats?: ForgeSelfHealStats;
   lastSummary?: string | null;
   quotaStatus?: {
     anyReadyNow: boolean;
@@ -1780,6 +1842,75 @@ export async function runDailyImproverCycle(opts: {
     });
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function triggerNonstopSelfHeal(): Promise<{
+  ok: boolean;
+  healedActions?: string[];
+  resetStaleRunning?: number;
+  selfHealStats?: ForgeSelfHealStats;
+  status?: ForgeNonstopQueueStatus;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/nonstop-queue/self-heal", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function fetchRecentForgeCommits(limit = 8): Promise<{ ok: boolean; commits: ForgeRecentCommit[]; error?: string }> {
+  try {
+    return await forgeFetch(`/api/forge/recent-commits?limit=${Math.max(1, Math.min(20, limit))}`, { method: "GET" });
+  } catch (err) {
+    return { ok: false, commits: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function revertForgeCommit(sha: string): Promise<{
+  ok: boolean;
+  revertedSha?: string;
+  newHeadSha?: string;
+  subject?: string;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/forge/revert-commit", {
+      method: "POST",
+      body: JSON.stringify({ sha }),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function fetchApexRouterPreview(params: {
+  goal?: string;
+  mode?: ApexRouterMode;
+  budgetCapUsd?: number;
+}): Promise<ForgeApexPreview> {
+  const qs = new URLSearchParams({
+    goal: params.goal || "",
+    mode: params.mode || "ultra_codex",
+    budgetCapUsd: String(params.budgetCapUsd || 2),
+  });
+  try {
+    return await forgeFetch<ForgeApexPreview>(`/api/router/apex-preview?${qs.toString()}`, { method: "GET" });
+  } catch {
+    return {
+      ok: false,
+      mode: params.mode || "ultra_codex",
+      costPolicy: params.mode === "paid_cloud" ? "allow_paid" : "zero_cost",
+      userApprovedPaidRequired: params.mode === "paid_cloud",
+      competitiveDualWorktree: params.mode === "competitive_dual",
+      sessionBudgetCapUsd: params.mode === "paid_cloud" ? (params.budgetCapUsd || 2) : 0,
+      estimatedQualityLabelPl: "Rada Flagowców (podgląd offline)",
+      stages: [],
+    };
   }
 }
 

@@ -2484,3 +2484,73 @@ export function createProviderPool({
     close: () => modalBridge.close(),
   };
 }
+
+/**
+ * Sovereign Apex Frontier Omni-Router — 4-stopniowa „Rada Flagowców” (Multi-Brain Council).
+ * Wyraźnie oddzielona od domyślnego trybu `zero_cost` (0,00 PLN).
+ */
+export function resolveApexFrontierCascade({
+  goal = "",
+  difficultyScore = 65,
+  intentId = "feature_build",
+  mode = "ultra_codex", // "ultra_codex" | "paid_cloud" | "competitive_dual"
+  sessionBudgetCapUsd = 2.0,
+} = {}) {
+  const isPaid = mode === "paid_cloud";
+  const isCompetitive = mode === "competitive_dual";
+  const safeCap = Math.max(0.25, Math.min(25, Number(sessionBudgetCapUsd) || 2.0));
+  const score = Math.max(0, Math.min(100, Number(difficultyScore) || 65));
+
+  const stages = [
+    {
+      step: 1,
+      rolePl: "Architekt Strategiczny (Blueprint)",
+      model: isPaid ? "Claude Opus / Gemini Pro Orchestrator (Paid + Ultra)" : "Claude Opus 5.5 / Gemini Pro Orchestrator (Ultra)",
+      engine: score >= 70 || intentId === "architecture" ? "claude_ultra" : "antigravity",
+      agyModel: score >= 70 || intentId === "architecture" ? "claude-opus-5-5-high" : "gemini-pro-orchestrator-neon",
+      whyPl: "Rozpisuje minimalny plan wieloplikowy, sprawdza kontrakty typów i potencjalne ryzyka zanim dotknie kodu.",
+    },
+    {
+      step: 2,
+      rolePl: "Chirurg Kodu (Worktree Executor)",
+      model: isPaid ? "Claude Sonnet 5.5 + Codestral / Cerebras 120B (2500 tok/s)" : "Claude Sonnet 5.5 / Gemini 4 Hydrogen (Ultra)",
+      engine: isPaid ? "forge_free_mesh" : "claude_ultra",
+      agyModel: "claude-sonnet-5-5-high",
+      whyPl: "Wprowadza precyzyjne, czyste diffy w izolowanym Git Worktree i uruchamia lokalne testy Vitest/ESLint.",
+    },
+    {
+      step: 3,
+      rolePl: "Adwersarialny Kontr-Recenzent (Inny Producent)",
+      model: "OpenAI Codex Review / Cohere Command-A 111B / Nemotron-3 Ultra 550B",
+      engine: "codex",
+      agyModel: null,
+      whyPl: "Żaden model nie ocenia własnego kodu — recenzent innej rodziny szuka regresji, wycieków i błędów brzegowych.",
+    },
+    {
+      step: 4,
+      rolePl: isCompetitive ? "Turniej 2 Równoległych Worktree" : "Weryfikator Dowodowy & Auto-Commit",
+      model: isCompetitive ? "2 × Flagowe Worktree (wybór najlepszego PASS)" : "ES2019 + Zero-Secret + ESLint + Vitest + Git Commit",
+      engine: isCompetitive ? "forge_free_mesh" : "forge_free_mesh",
+      agyModel: null,
+      whyPl: isCompetitive
+        ? "Dwa niezależne mózgi rozwiązują zadanie jednocześnie; wygrywa kod ze 100% zielonych testów i czystszym diffem."
+        : "Zatwierdza zmianę wyłącznie po przejściu wszystkich twardych bramek jakości.",
+    },
+  ];
+
+  return {
+    ok: true,
+    mode,
+    goalPreview: String(goal || "").slice(0, 120),
+    costPolicy: isPaid ? "allow_paid" : "zero_cost",
+    userApprovedPaidRequired: isPaid,
+    competitiveDualWorktree: isCompetitive,
+    sessionBudgetCapUsd: isPaid ? safeCap : 0,
+    estimatedQualityLabelPl: isCompetitive
+      ? "Maksymalna (Turniej 2 Worktree + Kontr-Recenzja)"
+      : isPaid
+        ? `Najwyższa Chmura + Ultra (bezpiecznik sesji $${safeCap.toFixed(2)})`
+        : "Flagowa z Twoich kont Ultra + Codex (0 PLN dopłat)",
+    stages,
+  };
+}

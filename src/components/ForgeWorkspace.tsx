@@ -27,6 +27,7 @@ import ForgeCommandPalette, { type ForgePaletteCommand } from "./forge/ForgeComm
 import ForgeConfirmDialog from "./forge/ForgeConfirmDialog";
 import { ForgeFleetView, ForgeMissionsView } from "./forge/ForgeMissionsFleetView";
 import ForgeProvidersView from "./forge/ForgeProvidersView";
+import ForgeLiveCommandDeck from "./forge/ForgeLiveCommandDeck";
 import {
   DAEMON_STATUS_PL,
   ENGINE_CARDS,
@@ -75,6 +76,10 @@ import {
   runDailyImproverCycle,
   updateDailyImproverConfig,
   fetchNonstopQueueStatus,
+  triggerNonstopSelfHeal,
+  fetchRecentForgeCommits,
+  revertForgeCommit,
+  fetchApexRouterPreview,
   updateNonstopQueueConfig,
   enqueueNonstopCustomTask,
   triggerNonstopQueueTick,
@@ -111,6 +116,9 @@ import {
   type ForgeDailyImproverFinding,
   type ForgeDailyImproverStatus,
   type ForgeNonstopQueueStatus,
+  type ForgeRecentCommit,
+  type ForgeApexPreview,
+  type ApexRouterMode,
   type ForgeOllamaModelsState,
   type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
@@ -200,6 +208,14 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [ollamaBusy, setOllamaBusy] = useState<boolean>(false);
   const [savingApiKey, setSavingApiKey] = useState<boolean>(false);
   const [supervisorBusy, setSupervisorBusy] = useState<boolean>(false);
+  const [selfHealBusy, setSelfHealBusy] = useState<boolean>(false);
+  const [recentCommits, setRecentCommits] = useState<ForgeRecentCommit[]>([]);
+  const [selectedCommitSha, setSelectedCommitSha] = useState<string>("");
+  const [revertingSha, setRevertingSha] = useState<string>("");
+  const [apexRouterEnabled, setApexRouterEnabled] = usePersistentState<boolean>("forge", "apexRouterEnabled", false);
+  const [apexMode, setApexMode] = usePersistentState<ApexRouterMode>("forge", "apexMode", "ultra_codex");
+  const [apexBudgetUsd, setApexBudgetUsd] = usePersistentState<number>("forge", "apexBudgetUsd", 2);
+  const [apexPreview, setApexPreview] = useState<ForgeApexPreview | null>(null);
   const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
@@ -211,7 +227,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [modelGuideFilter, setModelGuideFilter] = useState<"all" | "free" | "ultra" | "fast" | "deep" | "review">("all");
   const [modelCatalog, setModelCatalog] = useState<ForgeModelCatalogItem[]>(FALLBACK_FORGE_MODEL_CATALOG);
   const [liveRoute, setLiveRoute] = useState<ForgeModelRouteResponse>(() => previewForgeModelRouteLocal("", false));
-  const [showAccounts, setShowAccounts] = useState<boolean>(true);
+  const [showAccounts, setShowAccounts] = useState<boolean>(false);
   const [showGuardrails, setShowGuardrails] = useState<boolean>(false);
 
   const [harnesses, setHarnesses] = useState<ForgeCliHarnessInfo[]>([]);
@@ -489,14 +505,31 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   }, [connected, daemonRunningCount]);
 
   useEffect(() => {
+    if (!connected) return;
+    void fetchRecentForgeCommits(8).then((r) => {
+      if (r && r.ok) setRecentCommits(r.commits || []);
+    }).catch(() => {});
+  }, [connected, nonstopStatus?.lastCommitSha]);
+
+  useEffect(() => {
+    if (!connected || !apexRouterEnabled) return;
+    let cancelled = false;
+    void fetchApexRouterPreview({ goal, mode: apexMode, budgetCapUsd: apexBudgetUsd }).then((p) => {
+      if (!cancelled && p && p.ok) setApexPreview(p);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [connected, apexRouterEnabled, apexMode, apexBudgetUsd, goal]);
+
+  useEffect(() => {
     if (!connected || !nonstopStatus?.config?.enabled) return;
+    const pollMs = nonstopStatus?.queueState === "RUNNING" ? 3500 : 8000;
     const t = setInterval(() => {
       void fetchNonstopQueueStatus(repoPath || undefined)
         .then((st) => { if (st && st.ok) setNonstopStatus(st); })
         .catch(() => {});
-    }, 10_000);
+    }, pollMs);
     return () => clearInterval(t);
-  }, [connected, nonstopStatus?.config?.enabled, repoPath]);
+  }, [connected, nonstopStatus?.config?.enabled, nonstopStatus?.queueState, repoPath]);
 
   useEffect(() => {
     const local = previewForgeModelRouteLocal(goal, preferZeroCostRouter);
@@ -779,10 +812,14 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
     setLaunching(true);
     setNotice("");
     try {
+      const isPaidApex = apexRouterEnabled && apexMode === "paid_cloud";
+      const isCompetitiveApex = apexRouterEnabled && apexMode === "competitive_dual";
       const started = await startAutopilotRun({
         goal: g,
         repoPath: repoPath.trim() || undefined,
-        costPolicy: effectivePolicy,
+        costPolicy: isPaidApex ? "allow_paid" : effectivePolicy,
+        userApprovedPaid: isPaidApex,
+        allowCompetitive: isCompetitiveApex,
         fullAutonomy,
       });
       if (started.run) {
@@ -1045,6 +1082,45 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       );
     } finally {
       setNonstopBusy(false);
+    }
+  };
+
+  const handleRunSelfHeal = async () => {
+    if (selfHealBusy) return;
+    setSelfHealBusy(true);
+    try {
+      const res = await triggerNonstopSelfHeal();
+      if (res.status && res.status.ok) setNonstopStatus(res.status);
+      const count = (res.healedActions?.length || 0) + (res.resetStaleRunning || 0);
+      setNotice(
+        count > 0
+          ? `🛠 Auto-Naprawa zakończona: usunięto ${count} przeszkód (${(res.healedActions || []).join("; ") || "reset zadań"}).`
+          : "🛠 Watchdog: repozytorium, blokady Git i worktree są w pełni zdrowe.",
+      );
+    } finally {
+      setSelfHealBusy(false);
+    }
+  };
+
+  const handleRefreshCommits = () => {
+    void fetchRecentForgeCommits(8).then((r) => {
+      if (r && r.ok) setRecentCommits(r.commits || []);
+    }).catch(() => {});
+  };
+
+  const handleRevertCommit = async (sha: string) => {
+    if (!sha || revertingSha) return;
+    setRevertingSha(sha);
+    try {
+      const res = await revertForgeCommit(sha);
+      if (res.ok) {
+        setNotice(`⏪ Bezpiecznie cofnięto commit ${sha} (nowy HEAD: ${res.newHeadSha || "—"}).`);
+        handleRefreshCommits();
+      } else {
+        setNotice(res.error || "Nie udało się cofnąć commita.");
+      }
+    } finally {
+      setRevertingSha("");
     }
   };
 
@@ -1691,6 +1767,29 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               </div>
             </div>
 
+            <ForgeLiveCommandDeck
+              connected={connected}
+              nonstopStatus={nonstopStatus}
+              nonstopBusy={nonstopBusy}
+              selfHealBusy={selfHealBusy}
+              goal={goal}
+              onChangeGoal={setGoal}
+              launching={launching}
+              enqueuingBg={enqueuingBg}
+              activeRun={activeRun}
+              recentCommits={recentCommits}
+              selectedCommitSha={selectedCommitSha}
+              onSelectCommitSha={setSelectedCommitSha}
+              revertingSha={revertingSha}
+              onToggleAutonomous={(en) => void handleToggleNonstopQueue(en)}
+              onTriggerStep={() => void handleTriggerNonstopTick()}
+              onRunSelfHeal={() => void handleRunSelfHeal()}
+              onLaunchNow={() => void handleLaunch()}
+              onEnqueueBg={() => void handleEnqueueBackground()}
+              onRevertCommit={(sha) => void handleRevertCommit(sha)}
+              onRefreshCommits={handleRefreshCommits}
+            />
+
             <div className="fmf-focus-bar">
               <div style={{ display: "flex", flex: "1 1 260px", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 <input
@@ -1764,15 +1863,25 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               </section>
             )}
 
-            {showAccounts && (
-              <section className="fmf-section-card" aria-label="Status kont i autoryzacji" data-testid="forge-accounts-bar">
-                <div className="fmf-section-head">
-                  <div>
-                    <div className="fmf-section-kicker">KONTA I POŁĄCZENIA</div>
-                    <div className="fmf-section-title">Matrix autoryzacji ({accountsConnectedCount}/{accounts.length || 10})</div>
+            <section className="fmf-section-card" aria-label="Status kont i autoryzacji" data-testid="forge-accounts-bar">
+              <div className="fmf-section-head">
+                <div>
+                  <div className="fmf-section-kicker">KONTA I POŁĄCZENIA</div>
+                  <div className="fmf-section-title">
+                    Matrix autoryzacji ({accountsConnectedCount}/{accounts.length || 13} kont · {harnessesReadyCount}/{harnesses.length || 7} silników CLI)
                   </div>
                 </div>
-                {accounts.length === 0 ? (
+                <button
+                  type="button"
+                  className="fmf-btn"
+                  style={{ minHeight: 34, fontSize: 12 }}
+                  onClick={() => setShowAccounts((v) => !v)}
+                >
+                  {showAccounts ? "Zwiń kafelki kont" : "Rozwiń kafelki kont"}
+                </button>
+              </div>
+              {showAccounts && (
+                accounts.length === 0 ? (
                   <p className="muted" style={{ margin: 0 }}>
                     Kliknij <strong>„Sprawdź konta”</strong>, aby zweryfikować sesje OAuth i klucze z RAM serwera Forge (:3220).
                   </p>
@@ -1803,22 +1912,40 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                       );
                     })}
                   </div>
-                )}
-              </section>
-            )}
+                )
+              )}
+            </section>
 
             <section className="fmf-section-card fmf-router-card" aria-label="Auto-Router Złożoności Modeli" data-testid="forge-auto-router-bar">
               <div className="fmf-section-head">
                 <div>
-                  <div className="fmf-section-kicker">INTELIGENTNY DOBÓR MODELU WG TRUDNOŚCI</div>
+                  <div className="fmf-section-kicker">INTELIGENTNY DOBÓR MODELU · FREE 0,00 PLN ⇄ APEX FRONTIER</div>
                   <div className="fmf-section-title">
-                    {autoRouterEnabled ? "🧭 Auto-Router Złożoności: AKTYWNY" : "🎯 Tryb ręcznego wyboru silnika"}
+                    {apexRouterEnabled
+                      ? "👑 Sovereign Apex Omni-Router: RADA FLAGOWCÓW"
+                      : (autoRouterEnabled ? "🧭 Auto-Router Złożoności: AKTYWNY (0,00 PLN)" : "🎯 Tryb ręcznego wyboru silnika")}
                   </div>
                   <p className="fmf-section-lead">
-                    Ocenia trudność opisu (0–100) i sam dobiera najlepszy silnik. Z włączoną opcją „Tylko 0,00 PLN” nigdy nie zużywa płatnych API.
+                    {apexRouterEnabled
+                      ? "4-mózgowa kaskada: Architekt Strategiczny → Chirurg Kodu (Worktree) → Kontr-Recenzent innej rodziny → Weryfikacja lub Turniej 2 Worktree."
+                      : "Ocenia trudność opisu (0–100) i dobiera najlepszy silnik. Przełącz na Apex Omni-Router, aby uruchomić Radę Flagowców (Ultra + Codex + opcjonalnie Paid Cloud)."}
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`fmf-btn${apexRouterEnabled ? " fmf-btn-apex" : ""}`}
+                    onClick={() => {
+                      setApexRouterEnabled((v) => {
+                        const next = !v;
+                        if (next) setPreferZeroCostRouter(false);
+                        return next;
+                      });
+                    }}
+                    data-testid="forge-apex-paid-router-toggle"
+                  >
+                    {apexRouterEnabled ? "👑 Apex Paid / Ultra: WŁ." : "👑 Przełącz na Płatny / Apex Router"}
+                  </button>
                   <button
                     type="button"
                     className={`fmf-btn${autoRouterEnabled ? " is-active-router" : ""}`}
@@ -1830,13 +1957,77 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                   <button
                     type="button"
                     className={`fmf-btn${preferZeroCostRouter ? " is-active-free" : ""}`}
-                    onClick={() => setPreferZeroCostRouter((v) => !v)}
+                    onClick={() => {
+                      setPreferZeroCostRouter((v) => {
+                        const next = !v;
+                        if (next) setApexRouterEnabled(false);
+                        return next;
+                      });
+                    }}
                     data-testid="forge-zero-cost-router-toggle"
                   >
                     {preferZeroCostRouter ? "💸 Tylko 0,00 PLN: WŁ." : "💸 Tryb 0,00 PLN (WYŁ.)"}
                   </button>
                 </div>
               </div>
+
+              {apexRouterEnabled && (
+                <div className="fmf-apex-panel" data-testid="forge-apex-cascade-panel">
+                  <div className="fmf-apex-modes">
+                    <button
+                      type="button"
+                      className={`fmf-btn${apexMode === "ultra_codex" ? " fmf-btn-primary" : ""}`}
+                      onClick={() => setApexMode("ultra_codex")}
+                    >
+                      👑 Pakiet Ultra + Codex (0 PLN dopłat)
+                    </button>
+                    <button
+                      type="button"
+                      className={`fmf-btn${apexMode === "paid_cloud" ? " fmf-btn-apex" : ""}`}
+                      onClick={() => setApexMode("paid_cloud")}
+                    >
+                      💎 Pełny Paid Cloud + Ultra (limit sesji)
+                    </button>
+                    <button
+                      type="button"
+                      className={`fmf-btn${apexMode === "competitive_dual" ? " fmf-btn-primary" : ""}`}
+                      onClick={() => setApexMode("competitive_dual")}
+                    >
+                      ⚔ Turniej 2 Worktree (wybiera najlepszy PASS)
+                    </button>
+                    {apexMode === "paid_cloud" && (
+                      <label className="fmf-apex-cap ots-tabular">
+                        Bezpiecznik sesji:
+                        <select
+                          aria-label="Maksymalny budżet sesji płatnego routera USD"
+                          value={apexBudgetUsd}
+                          onChange={(e) => setApexBudgetUsd(Number(e.target.value) || 2)}
+                        >
+                          <option value={1}>$1.00</option>
+                          <option value={2}>$2.00</option>
+                          <option value={5}>$5.00</option>
+                          <option value={10}>$10.00</option>
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                  <div className="fmf-apex-stages">
+                    {(apexPreview?.stages || [
+                      { step: 1, rolePl: "Architekt Strategiczny", model: "Claude Opus 5.5 / Gemini Orchestrator", whyPl: "Plan wieloplikowy i ochrona kontraktów." },
+                      { step: 2, rolePl: "Chirurg Kodu", model: "Claude Sonnet 5.5 / Gemini 4 Hydrogen", whyPl: "Precyzyjna edycja w izolowanym Git Worktree." },
+                      { step: 3, rolePl: "Kontr-Recenzent", model: "OpenAI Codex Review / Cohere Command-A", whyPl: "Niezależna recenzja innej rodziny modeli." },
+                      { step: 4, rolePl: "Weryfikator / Turniej", model: apexMode === "competitive_dual" ? "2 × równoległe Worktree" : "ES2019 + ESLint + Vitest + Commit", whyPl: "Wygrywa wyłącznie 100% zielonych testów." },
+                    ]).map((st) => (
+                      <div key={st.step} className="fmf-apex-stage">
+                        <div className="fmf-status-label">ETAP {st.step} · {st.rolePl}</div>
+                        <strong style={{ fontSize: 12.5 }}>{st.model}</strong>
+                        <span className="muted" style={{ fontSize: 11.5 }}>{st.whyPl}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="fmf-route-box" data-testid="forge-route-recommendation">
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                   <span className="fmf-badge is-cyan">

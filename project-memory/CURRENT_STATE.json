@@ -1,17 +1,16 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-22T02:59:20.327Z",
+  "generatedAt": "2026-12-22T03:12:47.381Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "469e0124e8e162ad4f70609fcb58a8135c798158",
-    "shortCommit": "469e012",
+    "commit": "a8185fcb2cf127466f52c44233cdeecd4b500790",
+    "shortCommit": "a8185fc",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M forge/engine.mjs",
       " M forge/memory.mjs",
       " M forge/nonstop-autonomous-queue.mjs",
       " M forge/providers.mjs",
@@ -20,9 +19,12 @@
       " M src/lib/forgeClient.ts",
       " M src/styles/forgeMatrixFoundry.css",
       " M tests/forgeNonstopQueueAndSelfHeal.test.ts",
-      "?? forge/supervisor-critic.mjs"
+      " M tests/jarvisForgeSovereignWorkbench.test.ts",
+      " M tests/localToolCommands.punctuation.test.ts",
+      "?? forge/self-heal-watchdog.mjs",
+      "?? src/components/forge/ForgeLiveCommandDeck.tsx"
     ],
-    "worktreeFingerprint": "1b48d0ed6433854ee60f832ce697c9b666c47cfc64ef1a382658731b92207d35"
+    "worktreeFingerprint": "e6a2295160cec586a524c5abd1d977580eacf449d56f8bc535edd9371b693f8d"
   },
   "repository": {
     "status": "OK",
@@ -92,7 +94,7 @@
     },
     {
       "dir": "forge",
-      "files": 20
+      "files": 21
     },
     {
       "dir": "ios",
@@ -632,6 +634,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "a8185fc",
+      "date": "2026-12-22T03:59:20+01:00",
+      "subject": "feat(forge): Forge 12.0 — graf pamięci kognitywnej, Model Nadzorujący (Critic), Kapsuła Head+Tail, telemetria limitów i czasu resetu"
+    },
+    {
       "hash": "469e012",
       "date": "2026-12-22T03:51:19+01:00",
       "subject": "chore(forge-24x7): Naturalne zaprzeczenia w komendach [voice_pl_stt_05_e1]"
@@ -675,11 +682,6 @@
       "hash": "2ad76fe",
       "date": "2026-12-22T01:44:40+01:00",
       "subject": "feat(defaults): ustaw najlepszy polski głos MarekNeural/Piper i tryb 0 zł jako domyślne"
-    },
-    {
-      "hash": "5ed0a50",
-      "date": "2026-12-22T01:27:30+01:00",
-      "subject": "fix(routing): odłącz pustą Ollamę (0 modeli) i podnieś connectTimeoutMs chmury do 12s"
     }
   ],
   "checks": {
@@ -693,7 +695,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to 469e012 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to a8185fc — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -706,7 +708,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 469e012 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to a8185fc — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -720,7 +722,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 469e012 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to a8185fc — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -733,7 +735,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to 469e012 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to a8185fc — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1089,5 +1091,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "de2de88f86f1643c9c4c11b624ef4643709093733b6c509619f71227760ccefa"
+  "integrity": "e877aee18e041bfdb0d45d99ed6403544d09803e725caf9995081eb2e6ea3225"
 }

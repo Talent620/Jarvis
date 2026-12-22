@@ -20,7 +20,12 @@ import { fileURLToPath } from "node:url";
 import { atomicWriteFile, redactDeep, safeEqual, sanitizeChildEnv } from "./security.mjs";
 import { buildRepoMap, scanRepository } from "./repo-intel.mjs";
 import { createExperienceMemory } from "./memory.mjs";
-import { createProviderPool } from "./providers.mjs";
+import { createProviderPool, resolveApexFrontierCascade } from "./providers.mjs";
+import {
+  inspectRecentForgeCommits,
+  resolveFastLocalBin,
+  safeRevertForgeCommit,
+} from "./self-heal-watchdog.mjs";
 import {
   getHarnessesAndAccountsStatus,
   launchInteractiveHarnessLogin,
@@ -279,10 +284,19 @@ export function createForgeServer({
   };
 
   const sharedMemory = createExperienceMemory(rootDefault);
-  const freeMeshRunner = async ({ goal, worktreePath, timeoutMs = 210_000, task = null, onEvent = null }) => {
+  const freeMeshRunner = async ({
+    goal,
+    worktreePath,
+    timeoutMs = 210_000,
+    task = null,
+    preferredRoleModelPivot = false,
+    allowBaselineTestFix = false,
+    onEvent = null,
+  }) => {
     try {
+      const vitestBin = resolveFastLocalBin(worktreePath, "vitest");
       const targetedVerify = task?.verifyTestFile
-        ? [{ command: "npx", args: ["vitest", "run", "--maxWorkers=1", String(task.verifyTestFile)] }]
+        ? [{ command: vitestBin.cmd, args: [...vitestBin.prefixArgs, "run", "--maxWorkers=1", String(task.verifyTestFile)] }]
         : [];
       const resRun = await executeForgeRun({
         goal,
@@ -294,6 +308,9 @@ export function createForgeServer({
         useWorktree: false,
         adaptive: true,
         leanSimple: true,
+        protectExistingTests: !allowBaselineTestFix,
+        preferredProvider: preferredRoleModelPivot ? "nvidia" : null,
+        preferredModel: preferredRoleModelPivot ? "nvidia/nemotron-3-ultra-550b-a55b" : null,
         maxIterations: 20,
         maxRepairCycles: 1,
         maxDurationMs: Math.min(240_000, Math.max(30_000, Number(timeoutMs) || 210_000)),
@@ -672,6 +689,36 @@ export function createForgeServer({
       if (req.method === "POST" && pathname === "/api/supervisor/observe") {
         const out = await nonstopQueue.runSupervisorObserve();
         sendJson(req, res, out.ok ? 200 : 500, out);
+        return;
+      }
+
+      // --- WATCHDOG SAMONAPRAWY, RENTGEN ZMIAN (X-RAY) & WEHIKUŁ CZASU GIT ---
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/self-heal") {
+        const out = await nonstopQueue.runSelfHealNow();
+        sendJson(req, res, 200, out);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/forge/recent-commits") {
+        const limit = Math.max(1, Math.min(20, Number(urlObj.searchParams.get("limit")) || 8));
+        const commits = inspectRecentForgeCommits(rootDefault, limit);
+        sendJson(req, res, 200, { ok: true, commits });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/forge/revert-commit") {
+        const body = await readJsonBody(req);
+        const out = safeRevertForgeCommit(rootDefault, String(body.sha || ""));
+        sendJson(req, res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/router/apex-preview") {
+        const goal = String(urlObj.searchParams.get("goal") || "");
+        const mode = String(urlObj.searchParams.get("mode") || "ultra_codex");
+        const cap = Number(urlObj.searchParams.get("budgetCapUsd") || 2.0);
+        const preview = resolveApexFrontierCascade({ goal, mode, sessionBudgetCapUsd: cap });
+        sendJson(req, res, 200, preview);
         return;
       }
 

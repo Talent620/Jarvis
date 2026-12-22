@@ -18,6 +18,13 @@ import {
 import { createIsolatedWorktree, cleanupWorktree } from "../forge/worktree.mjs";
 import { createExperienceMemory } from "../forge/memory.mjs";
 import { diagnoseFailureForRetry, runSupervisorReviewCycle } from "../forge/supervisor-critic.mjs";
+import { resolveApexFrontierCascade } from "../forge/providers.mjs";
+import {
+  healRepoAndWorktrees,
+  inspectRecentForgeCommits,
+  resolveFastLocalBin,
+  safeRevertForgeCommit,
+} from "../forge/self-heal-watchdog.mjs";
 import { isProviderAllowedForZeroCost, remapRetiredModel } from "../forge/daily-free-improver.mjs";
 import { createForgeWorkspace, evaluateCommandPolicy } from "../forge/workspace.mjs";
 import { createForgeServer } from "../forge/server.mjs";
@@ -617,6 +624,61 @@ describe("Forge 10.5 — Nowe narzędzia ACI, modele free (SiliconFlow/Nemotron 
       await srv.close();
       fs.rmSync(repo, { recursive: true, force: true });
       fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("Forge 13.0: singleton pamięci bez wyścigu, Watchdog self-heal, szybkie binarki, safeRevert i Apex Omni-Router", () => {
+    const repo = makeTempGitRepo({
+      "src/x.js": "export const x = 1;\n",
+    });
+    try {
+      // Singleton pamięci w jednym procesie Node (brak utraty faktów!)
+      const m1 = createExperienceMemory(repo);
+      const m2 = createExperienceMemory(repo);
+      expect(m1).toBe(m2);
+      m1.recordFactLink({ subject: "src/x.js", relation: "test_link", object: "ok" });
+      m2.recordModelOutcome({ provider: "nvidia", model: "qwen", role: "developer", ok: true });
+      expect(m1.getSnapshot().facts.length).toBe(1);
+      expect(Object.keys(m2.getSnapshot().modelStats).length).toBe(1);
+
+      // Watchdog: usuwa osierocony katalog worktree
+      const staleWt = path.join(repo, ".jarvis-forge", "worktrees", "nsq-old-123");
+      fs.mkdirSync(staleWt, { recursive: true });
+      const pastDate = new Date(Date.now() - 5 * 60_000);
+      fs.utimesSync(staleWt, pastDate, pastDate);
+      const healed = healRepoAndWorktrees(repo);
+      expect(healed.ok).toBe(true);
+      expect(healed.healedActions.length).toBeGreaterThanOrEqual(1);
+      expect(fs.existsSync(staleWt)).toBe(false);
+
+      // Szybka binarka lokalna
+      const bin = resolveFastLocalBin(process.cwd(), "vitest");
+      expect(typeof bin.cmd).toBe("string");
+
+      // Inspect + safeRevert (odrzuca zwykłe commity, cofa wyłącznie chore(forge-24x7):)
+      const initCommits = inspectRecentForgeCommits(repo, 3);
+      expect(initCommits.length).toBe(1);
+      expect(initCommits[0].canSafeRevert).toBe(false);
+      expect(safeRevertForgeCommit(repo, initCommits[0].fullSha).ok).toBe(false);
+
+      fs.writeFileSync(path.join(repo, "src/x.js"), "export const x = 2;\n", "utf8");
+      execFileSync("git", ["add", "src/x.js"], { cwd: repo, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "chore(forge-24x7): podbij x [test_1]"], { cwd: repo, stdio: "ignore" });
+      const afterCommits = inspectRecentForgeCommits(repo, 3);
+      expect(afterCommits[0].canSafeRevert).toBe(true);
+      const rev = safeRevertForgeCommit(repo, afterCommits[0].shortSha);
+      expect(rev.ok).toBe(true);
+      expect(fs.readFileSync(path.join(repo, "src/x.js"), "utf8")).toBe("export const x = 1;\n");
+
+      // Apex Frontier Omni-Router
+      const apexPaid = resolveApexFrontierCascade({ goal: "Przebuduj architekturę IPC", mode: "paid_cloud", sessionBudgetCapUsd: 3 });
+      expect(apexPaid.costPolicy).toBe("allow_paid");
+      expect(apexPaid.userApprovedPaidRequired).toBe(true);
+      expect(apexPaid.stages.length).toBe(4);
+      const apexComp = resolveApexFrontierCascade({ goal: "Porównaj", mode: "competitive_dual" });
+      expect(apexComp.competitiveDualWorktree).toBe(true);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
     }
   });
 });

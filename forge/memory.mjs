@@ -104,11 +104,17 @@ export function readJarvisProjectMemoryBridge(repoRoot) {
   return bridge;
 }
 
-/** Otwórz lub zainicjalizuj pamięć doświadczeń dla danego repozytorium. */
+const MEMORY_INSTANCES = new Map();
+
+/** Otwórz lub zainicjalizuj pamięć doświadczeń dla danego repozytorium (współdzielony singleton per memPath w RAM). */
 export function createExperienceMemory(repoRoot, storageDir) {
   const root = path.resolve(repoRoot);
   const baseDir = path.resolve(storageDir || path.join(root, ".jarvis-forge"));
   const memPath = path.join(baseDir, "memory.json");
+  const cacheKey = path.resolve(memPath);
+  if (MEMORY_INSTANCES.has(cacheKey)) {
+    return MEMORY_INSTANCES.get(cacheKey);
+  }
 
   const load = () => {
     try {
@@ -635,7 +641,7 @@ export function createExperienceMemory(repoRoot, storageDir) {
     };
   }
 
-  return {
+  const instance = {
     memPath,
     digestPath,
     getSnapshot: () => ({
@@ -663,4 +669,6 @@ export function createExperienceMemory(repoRoot, storageDir) {
     recallForContext,
     synthesizeCognitiveBrief,
   };
+  MEMORY_INSTANCES.set(cacheKey, instance);
+  return instance;
 }

@@ -7,6 +7,282 @@
  * - Wysoki kontrast czytelności (#ecfdf5 / #a7f3d0 na #030806 / #07130d).
  */
 
+/* --- Forge 13.0: Kokpit 1-klik, Radar na żywo, Rentgen Zmian & Apex Omni-Router (Zero-Blur safe) --- */
+.fmf-command-deck {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #0b1411;
+  border: 1px solid #2a4738;
+}
+
+.fmf-deck-col {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+
+.fmf-deck-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: #edf4ef;
+  line-height: 1.25;
+}
+
+.fmf-mega-start-btn {
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid #32d989;
+  background: #133928;
+  color: #ecfdf5;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: center;
+}
+
+.fmf-mega-start-btn.is-running {
+  background: #0f4c33;
+  border-color: #4be89e;
+}
+
+.fmf-mega-start-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.fmf-deck-actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fmf-deck-mini-stats {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fmf-quick-goal-box {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #203429;
+}
+
+.fmf-deck-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid #2e4a3b;
+  background: #050a09;
+  color: #edf4ef;
+  padding: 8px 10px;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.fmf-radar-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.fmf-radar-step {
+  text-align: center;
+  padding: 6px 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #07100d;
+  border: 1px solid #1f3328;
+  color: #8fa396;
+}
+
+.fmf-radar-step.is-active {
+  background: #103b28;
+  border-color: #32d989;
+  color: #ecfdf5;
+}
+
+.fmf-radar-meta {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #c2d4c8;
+  background: #07100d;
+  border: 1px solid #1f3328;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.fmf-live-changes-wrap {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fmf-live-changes-head {
+  font-size: 11px;
+  color: #93b09d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fmf-live-diff-pre {
+  margin: 0;
+  max-height: 210px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #050a09;
+  border: 1px solid #1e3227;
+  padding: 8px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #d4e3d9;
+}
+
+.fmf-diff-line.is-add {
+  background: rgba(50, 217, 137, 0.14);
+  color: #9ef5c7;
+}
+
+.fmf-diff-line.is-del {
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+}
+
+.fmf-diff-line.is-hdr {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.fmf-xray-card {
+  border-color: #2b4c3d;
+}
+
+.fmf-xray-timeline {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.fmf-xray-node {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  min-width: 140px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #25372d;
+  background: #07100d;
+  color: #dbe8df;
+  cursor: pointer;
+}
+
+.fmf-xray-node.is-auto {
+  border-color: rgba(50, 217, 137, 0.35);
+}
+
+.fmf-xray-node.is-selected {
+  border-color: #32d989;
+  background: #103224;
+}
+
+.fmf-xray-sha {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #6ee7b7;
+}
+
+.fmf-xray-sub {
+  font-size: 10.5px;
+  color: #93aa9b;
+}
+
+.fmf-xray-delta {
+  font-size: 11px;
+  color: #c2d4c8;
+  font-weight: 700;
+}
+
+.fmf-xray-detail {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #1f3328;
+}
+
+.fmf-xray-files {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fmf-xray-empty {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px dashed #284033;
+  color: #95ad9d;
+  font-size: 12.5px;
+}
+
+.fmf-btn-apex {
+  border-color: #d9a043 !important;
+  background: #33250d !important;
+  color: #fde68a !important;
+  font-weight: 800 !important;
+}
+
+.fmf-apex-panel {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 160, 67, 0.45);
+  background: #120f08;
+}
+
+.fmf-apex-modes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.fmf-apex-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #fde68a;
+}
+
+.fmf-apex-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.fmf-apex-stage {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 160, 67, 0.25);
+  background: #19150b;
+  color: #f3ecda;
+}
+
 /* --- Telemetria limitów i panel Nadzorcy (Zero-Blur safe) --- */
 .fmf-quota-grid {
   display: grid;
