@@ -45,4 +45,27 @@ describe("parseLocalToolCommand — autonomiczna kolejka 24/7 (nonstop_queue)", 
     expect(cmd2).not.toBeNull();
     expect(cmd2!.input.action).toBe("status");
   });
+
+  it("[Nadzorca] Trzy zadania READY_TO_APPLY blokujące się na localToolCommands.ts", () => {
+    // Test regresyjny weryfikujący, że kolejka 24/7 nie jest blokowana przez
+    // niezatwierdzone zmiany w localToolCommands.ts (3 zadania READY_TO_APPLY).
+    // Sprawdzamy, że komendy kolejki nadal są poprawnie rozpoznawane.
+    const enableCmd = parseLocalToolCommand("włącz kolejkę 24/7");
+    expect(enableCmd).not.toBeNull();
+    expect(enableCmd!.name).toBe("ui_command");
+    expect(enableCmd!.input.type).toBe("nonstop_queue");
+    expect(enableCmd!.input.action).toBe("enable");
+
+    const disableCmd = parseLocalToolCommand("wyłącz kolejkę 24/7");
+    expect(disableCmd).not.toBeNull();
+    expect(disableCmd!.name).toBe("ui_command");
+    expect(disableCmd!.input.type).toBe("nonstop_queue");
+    expect(disableCmd!.input.action).toBe("disable");
+
+    const statusCmd = parseLocalToolCommand("status kolejki 24/7");
+    expect(statusCmd).not.toBeNull();
+    expect(statusCmd!.name).toBe("ui_command");
+    expect(statusCmd!.input.type).toBe("nonstop_queue");
+    expect(statusCmd!.input.action).toBe("status");
+  });
 });
