@@ -53,6 +53,19 @@ describe("parseLocalToolCommand — tolerancja STT i harmonia kontraktów z App.
     expect(stopMedia).toEqual({ name: "desktop_media", input: { action: "stop" } });
   });
 
+  it("wyciszenie działa przed filtrami negacji i nie wywołuje sterowania multimedialnego", () => {
+    const cmd = parseLocalToolCommand("nie mów");
+    expect(cmd).not.toBeNull();
+    expect(cmd!.name).toBe("ui_command");
+    expect(cmd!.input.type).toBe("voice_stop");
+
+    const stopCmd = parseLocalToolCommand("stop");
+    expect(stopCmd).toBeNull();
+
+    const mediaCmd = parseLocalToolCommand("zatrzymaj muzykę");
+    expect(mediaCmd).toEqual({ name: "desktop_media", input: { action: "playpause" } });
+  });
+
   it("ignoruje faktyczne zaprzeczenia akcji i polecenia anulowania", () => {
     expect(parseLocalToolCommand("nie otwieraj zadań")).toBeNull();
     expect(parseLocalToolCommand("nie uruchamiaj forge")).toBeNull();
