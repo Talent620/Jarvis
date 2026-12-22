@@ -53,6 +53,7 @@ import {
 } from "../src/lib/computerUseShield";
 import { resetOmniPilotState, runOmniAutonomousTask, type OmniActuator } from "../src/lib/omniPilot";
 import { ColabMcpError, computeMcpRateLimitBackoffMs } from "../src/lib/colabAutoLauncher";
+import { classifyBargeInIntent } from "../src/lib/omni/cinemaDuplex";
 import { store } from "../src/lib/store";
 import type { Settings } from "../src/types";
 
@@ -691,5 +692,33 @@ describe("JARVIS v5.4.0 — Modal-First Always-Ready Benchmark (30+ scenariuszy 
     expect(est.coveredByStarterCreditUsd).toBe(30);
     expect(est.outOfPocketUsd).toBeGreaterThan(2);
     expect(est.separateFromColabCu).toBe(true);
+  });
+});
+
+describe("Cinema-Duplex: backchannel nie przerywa wypowiedzi AI", () => {
+  it("krótkie przytaknięcia (mhm/ok/jasne) są klasyfikowane jako BACKCHANNEL, nie HARD_BARGE_IN", () => {
+    // Przypadek brzegowy: użytkownik przytakiuje "mhm" podczas mówienia AI —
+    // system NIE może przerwać strumienia TTS.
+    expect(classifyBargeInIntent("mhm")).toBe("BACKCHANNEL");
+    expect(classifyBargeInIntent("ok")).toBe("BACKCHANNEL");
+    expect(classifyBargeInIntent("jasne")).toBe("BACKCHANNEL");
+    expect(classifyBargeInIntent("yhym")).toBe("BACKCHANNEL");
+    expect(classifyBargeInIntent("no jasne")).toBe("BACKCHANNEL");
+    expect(classifyBargeInIntent("ok ok")).toBe("BACKCHANNEL");
+  });
+
+  it("twarde komendy (stop/czekaj/cofnij) są klasyfikowane jako HARD_BARGE_IN", () => {
+    expect(classifyBargeInIntent("stop")).toBe("HARD_BARGE_IN");
+    expect(classifyBargeInIntent("czekaj")).toBe("HARD_BARGE_IN");
+    expect(classifyBargeInIntent("cofnij")).toBe("HARD_BARGE_IN");
+  });
+
+  it("merytoryczna wypowiedź użytkownika jest HARD_BARGE_IN", () => {
+    expect(classifyBargeInIntent("zmień kolor tła na niebieski")).toBe("HARD_BARGE_IN");
+  });
+
+  it("puste lub jednokolorowe wejście jest IGNORE_NOISE", () => {
+    expect(classifyBargeInIntent("")).toBe("IGNORE_NOISE");
+    expect(classifyBargeInIntent("a")).toBe("IGNORE_NOISE");
   });
 });
