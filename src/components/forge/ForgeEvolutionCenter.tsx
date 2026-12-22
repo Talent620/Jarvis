@@ -118,6 +118,7 @@ export default function ForgeEvolutionCenter({
         <button
           type="button"
           role="tab"
+          aria-label="Przejdź do listy elementów do poprawy"
           aria-selected={evolutionTab === "backlog"}
           className={`ots-bento-tab ots-tabular${evolutionTab === "backlog" ? " is-active" : ""}`}
           onClick={() => onChangeTab("backlog")}
@@ -129,6 +130,7 @@ export default function ForgeEvolutionCenter({
         <button
           type="button"
           role="tab"
+          aria-label="Przejdź do trybu Shadow Mode"
           aria-selected={evolutionTab === "shadow"}
           className={`ots-bento-tab ots-tabular${evolutionTab === "shadow" ? " is-active" : ""}`}
           onClick={() => onChangeTab("shadow")}
@@ -140,6 +142,7 @@ export default function ForgeEvolutionCenter({
         <button
           type="button"
           role="tab"
+          aria-label="Przejdź do talii Opportunity Deck"
           aria-selected={evolutionTab === "opportunity"}
           className={`ots-bento-tab ots-tabular${evolutionTab === "opportunity" ? " is-active" : ""}`}
           onClick={() => onChangeTab("opportunity")}
