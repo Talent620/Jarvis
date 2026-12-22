@@ -40,6 +40,25 @@ export function stripThinkingTags(text) {
 /** @typedef {"architect" | "developer" | "debugger" | "reviewer"} ForgeRole */
 
 export const FORGE_PROVIDERS = {
+  anthropic: {
+    id: 'anthropic',
+    label: 'Anthropic Claude (Płatne)',
+    costTier: 'paid',
+    protocol: 'anthropic',
+    endpoint: 'https://api.anthropic.com/v1/messages',
+    envKeys: ['ANTHROPIC_API_KEY'],
+    requiresKey: true,
+    limitsNote: 'Płatne za token — twardo ZABLOKOWANE w trybie zero_cost.',
+    privacyNote: 'Wymaga jawnej zgody costPolicy=allow_paid.',
+    contextChars: 140_000,
+    roleModels: {
+      architect: 'claude-sonnet-4-6',
+      developer: 'claude-sonnet-4-6',
+      debugger: 'claude-sonnet-4-6',
+      reviewer: 'claude-sonnet-4-6',
+    },
+    rolePriority: { architect: 100, developer: 100, debugger: 100, reviewer: 100 },
+  },
   ollama: {
     id: "ollama",
     label: "Ollama (Lokalny CPU/GPU)",
@@ -357,25 +376,6 @@ export const FORGE_PROVIDERS = {
       reviewer: "Qwen/Qwen3-32B-AWQ",
     },
     rolePriority: { architect: 89, developer: 89, debugger: 89, reviewer: 89 },
-  },
-  anthropic: {
-    id: "anthropic",
-    label: "Anthropic Claude (Płatne)",
-    costTier: "paid",
-    protocol: "anthropic",
-    endpoint: "https://api.anthropic.com/v1/messages",
-    envKeys: ["ANTHROPIC_API_KEY"],
-    requiresKey: true,
-    limitsNote: "Płatne za token — twardo ZABLOKOWANE w trybie zero_cost.",
-    privacyNote: "Wymaga jawnej zgody costPolicy=allow_paid.",
-    contextChars: 140_000,
-    roleModels: {
-      architect: "claude-sonnet-4-6",
-      developer: "claude-sonnet-4-6",
-      debugger: "claude-sonnet-4-6",
-      reviewer: "claude-sonnet-4-6",
-    },
-    rolePriority: { architect: 100, developer: 100, debugger: 100, reviewer: 100 },
   },
 };
 

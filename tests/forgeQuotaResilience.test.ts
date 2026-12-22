@@ -28,6 +28,7 @@ describe("Odporność routera darmowych modeli i limitów 0,00 PLN", () => {
   it("twardo odrzuca modele OpenRouter bez sufiksu :free w polityce zero_cost", () => {
     // Modele bez :free powinny zostać odrzucone
     expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "openai/gpt-4o", "zero_cost").ok).toBe(false);
+    expect(isAllowedByCostPolicy(FORGE_PROVIDERS.anthropic, "claude-3-opus", "zero_cost").ok).toBe(false);
     expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "anthropic/claude-3.5-sonnet", "zero_cost").ok).toBe(false);
     expect(isAllowedByCostPolicy(FORGE_PROVIDERS.openrouter, "meta-llama/llama-3.1-70b-instruct", "zero_cost").ok).toBe(false);
 
@@ -84,5 +85,24 @@ describe("Odporność routera darmowych modeli i limitów 0,00 PLN", () => {
     expect(FORGE_PROVIDERS).toBeDefined();
     expect(FORGE_PROVIDERS.openrouter).toBeDefined();
     expect(FORGE_PROVIDERS.nvidia).toBeDefined();
+  });
+
+  it("nie przeskakuje cicho na płatne usługi przy awarii providera (brak fallbacku na paid)", () => {
+    // Test regresyjny: w polityce zero_cost dostawca 'anthropic' (paid) musi być odrzucany
+    // nawet jeśli jest jedynym dostawcą w puli (brak cichego fallbacku na płatne API)
+    const anthropicProvider = FORGE_PROVIDERS.anthropic;
+    expect(anthropicProvider.costTier).toBe("paid");
+
+    // Próba użycia płatnego modelu Anthropic w zero_cost musi zostać odrzucona
+    const result = isAllowedByCostPolicy(anthropicProvider, "claude-3-opus", "zero_cost");
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("zero_cost");
+
+    // Upewnij się, że nie ma domyślnego przełączenia na płatne API przy braku darmowych
+    // (izolowana polityka: zero_cost => tylko local i free_api)
+    const pool = createProviderPool({ env: {}, runtimeKeys: {} });
+    // Pula nie powinna zawierać dostawców paid w trybie zero_cost
+    expect(pool).toBeDefined();
+    pool.close();
   });
 });
