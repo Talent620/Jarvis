@@ -16,6 +16,8 @@ import {
   MONTH_LONG_PROMPT_CATALOG,
 } from "../forge/nonstop-autonomous-queue.mjs";
 import { isProviderAllowedForZeroCost, remapRetiredModel } from "../forge/daily-free-improver.mjs";
+import { createForgeWorkspace, evaluateCommandPolicy } from "../forge/workspace.mjs";
+import { createForgeServer } from "../forge/server.mjs";
 import { collectJarvisProviderKeys } from "../src/lib/forgeClient";
 import { store } from "../src/lib/store";
 import { isClassified, riskOf } from "../src/lib/permissions";
@@ -286,5 +288,116 @@ describe("Miesięczna kolejka Non-Stop 24/7 (0,00 PLN) z checkpointami i przeł�
       name: "ui_command",
       input: { type: "nonstop_queue", action: "status" },
     });
+  });
+});
+
+describe("Forge 10.5 — Nowe narzędzia ACI, modele free (SiliconFlow/Nemotron 550B) i własna Ollama", () => {
+  it("batch_read_files, find_symbols, move_file i rollbackRun działają bezpiecznie oraz przekierowują binarki dev", async () => {
+    const repo = makeTempGitRepo({
+      "src/alpha.js": "export function helloAlpha() { return 1; }\n",
+      "src/beta.js": "export const betaValue = 42;\n",
+    });
+    try {
+      const ws = createForgeWorkspace({ repoRoot: repo, runId: "aci-105" });
+      const batch = await ws.executeTool("batch_read_files", { paths: ["src/alpha.js", "src/beta.js"] });
+      expect(batch.ok).toBe(true);
+      expect(batch.count).toBe(2);
+      expect(batch.files[0].ok).toBe(true);
+      expect(batch.files[1].content).toContain("betaValue");
+
+      const syms = await ws.executeTool("find_symbols", { query: "helloAlpha" });
+      expect(syms.ok).toBe(true);
+      expect(syms.symbols.some((s: { path: string }) => s.path === "src/alpha.js")).toBe(true);
+
+      const moved = await ws.executeTool("move_file", { from_path: "src/beta.js", to_path: "src/gamma.js" });
+      expect(moved.ok).toBe(true);
+      expect(fs.existsSync(path.join(repo, "src/beta.js"))).toBe(false);
+      expect(fs.existsSync(path.join(repo, "src/gamma.js"))).toBe(true);
+
+      const rb = ws.rollbackRun();
+      expect(rb.ok).toBe(true);
+      expect(fs.existsSync(path.join(repo, "src/beta.js"))).toBe(true);
+      expect(fs.existsSync(path.join(repo, "src/gamma.js"))).toBe(false);
+
+      const pol = evaluateCommandPolicy("vitest", ["run", "--maxWorkers=1"], repo);
+      expect(pol.ok).toBe(true);
+      expect(pol.command).toBe("npx");
+      expect(pol.args).toContain("--no-install");
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("własne modele Ollama: walidacja SSRF, aktualizacja ról oraz endpointy HTTP /api/ollama/*", async () => {
+    const repo = makeTempGitRepo({ "src/a.js": "export const a = 1;\n" });
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-oll-rt-"));
+    const srv = createForgeServer({ defaultRepoRoot: repo, port: 0, runtimeDir });
+    try {
+      const { url, token } = await srv.start();
+      const ssrf = srv.pool.updateOllamaConfig({ endpoint: "http://169.254.169.254/latest/meta-data" });
+      expect(ssrf.ok).toBe(false);
+
+      const postCfg = await fetch(`${url}/api/ollama/config`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Forge-Token": token,
+          "X-Forge-Client": "jarvis-ui",
+        },
+        body: JSON.stringify({ addModel: "qwen2.5-coder:14b", activeModel: "qwen2.5-coder:14b" }),
+      });
+      expect(postCfg.status).toBe(200);
+      const cfgJson = await postCfg.json();
+      expect(cfgJson.ok).toBe(true);
+      expect(cfgJson.customModels).toContain("qwen2.5-coder:14b");
+      expect(cfgJson.roleModels.developer).toBe("qwen2.5-coder:14b");
+
+      const getRes = await fetch(`${url}/api/ollama/models?probe=0`, {
+        headers: { "X-Forge-Token": token, "X-Forge-Client": "jarvis-ui" },
+      });
+      expect(getRes.status).toBe(200);
+      const getJson = await getRes.json();
+      expect(getJson.customModels).toContain("qwen2.5-coder:14b");
+    } finally {
+      await srv.close();
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("nowi darmowi giganci: nvidia/nemotron-3-ultra-550b-a55b i siliconflow są dozwoleni w zero_cost", () => {
+    expect(FORGE_PROVIDERS.nvidia.roleModels.architect).toBe("nvidia/nemotron-3-ultra-550b-a55b");
+    expect(FORGE_PROVIDERS.nvidia.fallbackModels).toContain("nvidia/nemotron-3-ultra-550b-a55b");
+    expect(FORGE_PROVIDERS.siliconflow).toBeTruthy();
+    expect(FORGE_PROVIDERS.siliconflow.costTier).toBe("free_api");
+    expect(isAllowedByCostPolicy(FORGE_PROVIDERS.siliconflow, "Qwen/Qwen2.5-Coder-7B-Instruct", "zero_cost").ok).toBe(true);
+  });
+
+  it("resetSkippedTasks i loadNonstopQueueState przywracają błędnie pominięte zadania (local-cpu no-files-modified)", () => {
+    const repo = makeTempGitRepo({ "src/c.js": "export const c = 1;\n" });
+    try {
+      const q1 = createNonstopAutonomousQueue({ repoRoot: repo, providerPool: null });
+      const fp = path.join(repo, ".jarvis-forge", "nonstop-queue.json");
+      const raw = JSON.parse(fs.readFileSync(fp, "utf8"));
+      raw.tasks[0].status = "SKIPPED_SAFE";
+      raw.tasks[0].lastModel = "local-cpu/deterministic-verifier";
+      raw.tasks[0].lastError = "no-files-modified";
+      raw.tasks[1].status = "SKIPPED_SAFE";
+      raw.tasks[1].lastModel = "nvidia/qwen4-35b-a3b";
+      raw.tasks[1].lastError = "other fail";
+      fs.writeFileSync(fp, JSON.stringify(raw, null, 2));
+      q1.shutdown();
+
+      const q2 = createNonstopAutonomousQueue({ repoRoot: repo, providerPool: null });
+      const st2 = q2.getStatus();
+      // Zadanie #0 zresetowane automatycznie, #1 nadal SKIPPED_SAFE
+      expect(st2.counts.skippedSafe).toBe(1);
+      const rst = q2.resetSkippedTasks();
+      expect(rst.resetCount).toBe(1);
+      expect(q2.getStatus().counts.skippedSafe).toBe(0);
+      q2.shutdown();
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

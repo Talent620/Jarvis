@@ -13,9 +13,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { assertSafeRepoFile, atomicWriteFile, insideRoot, redactDeep, scanSecretsInText } from "./security.mjs";
+import { assertSafeRepoFile, assertSafeRepoTarget, atomicWriteFile, insideRoot, redactDeep, scanSecretsInText, wrapUntrustedRepoData } from "./security.mjs";
 import { analyzeChangeImpact, buildRepoMap } from "./repo-intel.mjs";
-import { createForgeWorkspace, extractErrorSignature, FORGE_TOOL_SCHEMAS, isTestFilePath } from "./workspace.mjs";
+import { createForgeWorkspace, extractErrorSignature, FORGE_TOOL_SCHEMAS, isTestFilePath, normalizeToolInvocation } from "./workspace.mjs";
 import { createExperienceMemory } from "./memory.mjs";
 import { getSwePlaybookForRole } from "./coding-knowledge.mjs";
 import { createPromoBudgetGovernor } from "./budget.mjs";
@@ -76,13 +76,15 @@ export function extractInlineToolCall(text) {
   const hermes = cleaned.match(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/i);
   const obj = extractJsonObject(hermes ? hermes[1] : cleaned);
   if (!obj || typeof obj !== "object") return null;
-  const toolName = obj.tool || obj.name || obj.function;
-  if (typeof toolName !== "string") return null;
-  if (!FORGE_TOOL_SCHEMAS.some((t) => t.name === toolName)) return null;
+  const rawName = obj.tool || obj.name || obj.function;
+  if (typeof rawName !== "string") return null;
+  const rawArgs = (obj.arguments && typeof obj.arguments === "object") ? obj.arguments : (obj.args || obj.input || {});
+  const normalized = normalizeToolInvocation(rawName, rawArgs);
+  if (!FORGE_TOOL_SCHEMAS.some((t) => t.name === normalized.name)) return null;
   return {
     id: `inline_${Date.now()}`,
-    name: toolName,
-    arguments: (obj.arguments && typeof obj.arguments === "object") ? obj.arguments : (obj.args || obj.input || {}),
+    name: normalized.name,
+    arguments: normalized.args,
   };
 }
 
@@ -1042,15 +1044,19 @@ export async function executeForgeRun({
         try {
           assertSafeRepoFile(relPath, "read");
           abs = insideRoot(root, relPath);
+          assertSafeRepoTarget(root, abs, "read");
         } catch {
           continue;
         }
         if (!fs.existsSync(abs)) continue;
         const rawText = fs.readFileSync(abs, "utf8");
-        const redacted = redactDeep(rawText).value;
-        const body = String(redacted || "").slice(0, Math.min(preloadBudget, perFilePreloadLimit));
+        const redacted = String(redactDeep(rawText).value || "");
+        const isTruncated = redacted.length > Math.min(preloadBudget, perFilePreloadLimit);
+        const body = redacted.slice(0, Math.min(preloadBudget, perFilePreloadLimit));
         if (body.length > 0 && body.length <= preloadBudget) {
-          preloadedSnippets.push(`<untrusted_repo_data path="${relPath}">\n${body}\n</untrusted_repo_data>`);
+          const truncNote = isTruncated ? `\n[...UCIĘTO — plik ma ${redacted.length} znaków; resztę odczytaj przez read_file]` : "";
+          const wrapped = wrapUntrustedRepoData(relPath, body + truncNote);
+          preloadedSnippets.push(wrapped.wrapped);
           preloadBudget -= body.length;
         }
       }
@@ -1106,6 +1112,7 @@ export async function executeForgeRun({
 
       let devFinished = false;
       let proseNudges = 0;
+      let finishWithoutEditNudges = 0;
       let consecutiveNoOps = 0;
       let consecutiveFailedEdits = 0;
       let lastInLoopTestSig = null;
@@ -1295,18 +1302,24 @@ export async function executeForgeRun({
           // Detektor zapętlenia wewnątrz tury (no-op / powtarzający się błąd testów / wielokrotne chybione edit_file)
           if (toolRes.noOp) {
             consecutiveNoOps += 1;
-          } else if ((tc.name === "edit_file" || tc.name === "write_file") && toolRes.ok) {
+          } else if ((tc.name === "edit_file" || tc.name === "write_file" || tc.name === "move_file" || tc.name === "delete_file") && toolRes.ok) {
             consecutiveNoOps = 0;
             consecutiveFailedEdits = 0;
+            // Realna zmiana w kodzie resetuje licznik powtarzających się błędów testów (cykl Test → Edycja → Test!)
+            repeatedTestFailCount = 0;
+            consecutiveFailedTestRuns = 0;
+            lastInLoopTestSig = null;
           } else if (tc.name === "edit_file" && !toolRes.ok && !/BŁĄD POLITYKI/i.test(String(toolRes.error || ""))) {
             consecutiveFailedEdits += 1;
           }
           if (tc.name === "run_command") {
+            const cmdBin = String(tc.arguments?.command || "").trim().split(/\s+/)[0];
+            const isSearchOrReadCmd = cmdBin === "rg" || cmdBin === "git";
             if (toolRes.ok) {
               repeatedTestFailCount = 0;
               consecutiveFailedTestRuns = 0;
               lastInLoopTestSig = null;
-            } else {
+            } else if (!isSearchOrReadCmd && !toolRes.policyDenied) {
               consecutiveFailedTestRuns += 1;
               if (toolRes.errorSignature) {
                 if (toolRes.errorSignature === lastInLoopTestSig) repeatedTestFailCount += 1;
@@ -1319,6 +1332,14 @@ export async function executeForgeRun({
           }
 
           if (tc.name === "finish_task" && toolRes.finishedRequested) {
+            if (!isReadOnlyGoal && state.modifiedFiles.length === 0 && finishWithoutEditNudges < 1 && stepBudgetForCycle > 0) {
+              finishWithoutEditNudges += 1;
+              workingMessages.push({
+                role: "user",
+                content: "NIE możesz jeszcze zakończyć zadania (finish_task) — nie zmodyfikowałeś ani jednego pliku! Wprowadź najpierw minimalną, realną zmianę przez edit_file lub write_file, zweryfikuj testem i dopiero wtedy wywołaj finish_task.",
+              });
+              continue;
+            }
             if (Array.isArray(toolRes.verifyCommands) && toolRes.verifyCommands.length && !state.verifyCommands.length) {
               state.verifyCommands = toolRes.verifyCommands
                 .filter((c) => c && typeof c.command === "string")
@@ -1678,13 +1699,17 @@ export async function executeForgeRun({
             try {
               assertSafeRepoFile(relPath, "read");
               absP = insideRoot(root, relPath);
+              assertSafeRepoTarget(root, absP, "read");
             } catch {
               continue;
             }
             if (!fs.existsSync(absP)) continue;
-            const curTxt = String(redactDeep(fs.readFileSync(absP, "utf8")).value || "").slice(0, Math.min(snapBudget, 1300));
+            const fullTxt = String(redactDeep(fs.readFileSync(absP, "utf8")).value || "");
+            const lim = Math.min(snapBudget, onlyLocalOllamaReady ? 1300 : 3200);
+            const curTxt = fullTxt.slice(0, lim);
             if (curTxt.length > 0 && curTxt.length <= snapBudget) {
-              freshSnippets.push(`<untrusted_repo_data path="${relPath}">\n${curTxt}\n</untrusted_repo_data>`);
+              const truncNote = fullTxt.length > lim ? `\n[...UCIĘTO — plik ma ${fullTxt.length} znaków; resztę odczytaj przez read_file]` : "";
+              freshSnippets.push(wrapUntrustedRepoData(relPath, curTxt + truncNote).wrapped);
               snapBudget -= curTxt.length;
             }
           }

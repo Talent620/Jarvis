@@ -454,7 +454,7 @@ export function createNonstopAutonomousQueue({
   onEvent = null,
 } = {}) {
   const root = path.resolve(repoRoot || process.cwd());
-  let state = loadNonstopQueueState(root);
+  const state = loadNonstopQueueState(root);
   let running = false;
   let timer = null;
   let nextAllowedRunAt = 0;

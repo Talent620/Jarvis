@@ -2,16 +2,26 @@
  * ForgeProvidersView — widok Modele, Dostawcy, Konta OAuth, Prompty Ochronne i Pamięć.
  * 100% ES2019 safe. Zero fałszywych metryk kosztów/opóźnień.
  */
+import { useState } from "react";
 import type {
   ForgeAccountInfo,
   ForgeGuardrailConfig,
   ForgeHardwareProfile,
   ForgeMemorySnapshot,
   ForgeModelCatalogItem,
+  ForgeOllamaModelsState,
   ForgeProviderStatus,
   RepoPrivacyPolicy,
 } from "../../lib/forgeClient";
 import { PROVIDER_STATUS_PL } from "./forgeTypes";
+
+const OLLAMA_QUICK_PRESETS = [
+  "qwen2.5-coder:7b",
+  "qwen2.5-coder:14b",
+  "qwen3:8b",
+  "deepseek-r1:8b",
+  "codestral:22b",
+];
 
 export interface ForgeProvidersViewProps {
   hardware: ForgeHardwareProfile | null;
@@ -31,6 +41,16 @@ export interface ForgeProvidersViewProps {
   onLoginHarness: (harnessId: string) => void;
   onPickModel: (item: ForgeModelCatalogItem) => void;
   memory: ForgeMemorySnapshot | null;
+  ollamaState?: ForgeOllamaModelsState | null;
+  ollamaBusy?: boolean;
+  onUpdateOllama?: (patch: {
+    endpoint?: string;
+    addModel?: string;
+    removeModel?: string;
+    activeModel?: string;
+    roleModels?: Partial<{ architect: string; developer: string; debugger: string; reviewer: string }>;
+  }) => void;
+  onPullOllama?: (model: string) => void;
 }
 
 export default function ForgeProvidersView({
@@ -47,7 +67,19 @@ export default function ForgeProvidersView({
   onLoginHarness,
   onPickModel,
   memory,
+  ollamaState = null,
+  ollamaBusy = false,
+  onUpdateOllama,
+  onPullOllama,
 }: ForgeProvidersViewProps) {
+  const [ollamaUrlDraft, setOllamaUrlDraft] = useState<string>(ollamaState?.endpoint || "http://127.0.0.1:11434");
+  const [ollamaModelDraft, setOllamaModelDraft] = useState<string>("");
+  const allOllamaModels: string[] = [];
+  if (ollamaState) {
+    for (const m of [...ollamaState.installedModels, ...ollamaState.customModels]) {
+      if (m && allOllamaModels.indexOf(m) === -1) allOllamaModels.push(m);
+    }
+  }
   return (
     <div style={{ display: "grid", gap: 14 }} data-testid="forge-providers-view">
       <section className="ots-surface-card" style={{ display: "grid", gap: 10 }}>
@@ -87,6 +119,161 @@ export default function ForgeProvidersView({
         </div>
       </section>
 
+      <section className="ots-surface-card fmf-ollama-panel" style={{ display: "grid", gap: 10 }} data-testid="forge-ollama-custom-panel">
+        <div className="ots-zone-head">
+          <div>
+            <div className="ots-zone-kicker">OLLAMA LOKALNIE I LAN · 0,00 PLN · 100% PRYWATNOŚCI</div>
+            <div className="fmf-section-title">🦙 Własne Modele Ollama</div>
+          </div>
+          <span className={`fmf-badge ${ollamaState?.online ? "is-ok" : "is-warn"}`}>
+            {ollamaState?.online ? `ONLINE · ${ollamaState.installedModels.length} modeli` : "OFFLINE / BRAK MODELI"}
+          </span>
+        </div>
+
+        <div className="fmf-ollama-row">
+          <input
+            type="text"
+            value={ollamaUrlDraft}
+            onChange={(e) => setOllamaUrlDraft(e.target.value)}
+            placeholder="http://127.0.0.1:11434 lub http://192.168.1.50:11434"
+            aria-label="Adres serwera Ollama"
+            data-testid="forge-ollama-endpoint-input"
+            className="fmf-ollama-input"
+          />
+          <button
+            type="button"
+            className="fmf-btn"
+            style={{ minHeight: 40 }}
+            disabled={ollamaBusy || !onUpdateOllama}
+            onClick={() => onUpdateOllama && onUpdateOllama({ endpoint: ollamaUrlDraft.trim() })}
+            data-testid="forge-ollama-save-endpoint-btn"
+          >
+            Zapisz adres
+          </button>
+        </div>
+
+        <div className="fmf-ollama-row">
+          <input
+            type="text"
+            value={ollamaModelDraft}
+            onChange={(e) => setOllamaModelDraft(e.target.value)}
+            placeholder="Nazwa własnego modelu (np. qwen2.5-coder:14b)"
+            aria-label="Nazwa własnego modelu Ollama"
+            data-testid="forge-ollama-model-input"
+            className="fmf-ollama-input"
+          />
+          <button
+            type="button"
+            className="fmf-btn fmf-btn-primary"
+            style={{ minHeight: 40 }}
+            disabled={ollamaBusy || !ollamaModelDraft.trim() || !onUpdateOllama}
+            onClick={() => {
+              const tag = ollamaModelDraft.trim();
+              if (!tag || !onUpdateOllama) return;
+              onUpdateOllama({ addModel: tag, activeModel: tag });
+              setOllamaModelDraft("");
+            }}
+            data-testid="forge-ollama-add-btn"
+          >
+            ➕ Dodaj i aktywuj
+          </button>
+          <button
+            type="button"
+            className="fmf-btn"
+            style={{ minHeight: 40 }}
+            disabled={ollamaBusy || !ollamaModelDraft.trim() || !onPullOllama}
+            onClick={() => {
+              const tag = ollamaModelDraft.trim();
+              if (!tag || !onPullOllama) return;
+              onPullOllama(tag);
+            }}
+            data-testid="forge-ollama-pull-btn"
+          >
+            ⬇ Pobierz (Ollama Pull)
+          </button>
+        </div>
+
+        <div className="fmf-presets-row">
+          {OLLAMA_QUICK_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className="fmf-preset-chip"
+              onClick={() => setOllamaModelDraft(preset)}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+
+        {ollamaState?.pullState && ollamaState.pullState.status !== "idle" && (
+          <div className="fmf-account-sub ots-tabular" style={{ padding: "6px 10px", borderRadius: 6, background: "rgba(16, 185, 129, 0.08)" }}>
+            Status pobierania ({ollamaState.pullState.model || "—"}): <strong>{ollamaState.pullState.message}</strong>
+          </div>
+        )}
+
+        <div className="fmf-ollama-row" style={{ fontSize: 12.5 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span className="muted">Developer:</span>
+            <select
+              aria-label="Aktywny model Ollama dla roli Developer"
+              value={ollamaState?.roleModels?.developer || "qwen2.5-coder:7b"}
+              disabled={ollamaBusy || !onUpdateOllama}
+              onChange={(e) => onUpdateOllama && onUpdateOllama({ roleModels: { developer: e.target.value, debugger: e.target.value } })}
+              style={{ minHeight: 34, padding: "0 8px", borderRadius: 6 }}
+            >
+              {!allOllamaModels.includes(ollamaState?.roleModels?.developer || "qwen2.5-coder:7b") && (
+                <option value={ollamaState?.roleModels?.developer || "qwen2.5-coder:7b"}>
+                  {ollamaState?.roleModels?.developer || "qwen2.5-coder:7b"}
+                </option>
+              )}
+              {allOllamaModels.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span className="muted">Architect:</span>
+            <select
+              aria-label="Aktywny model Ollama dla roli Architect"
+              value={ollamaState?.roleModels?.architect || "qwen3:8b"}
+              disabled={ollamaBusy || !onUpdateOllama}
+              onChange={(e) => onUpdateOllama && onUpdateOllama({ roleModels: { architect: e.target.value, reviewer: e.target.value } })}
+              style={{ minHeight: 34, padding: "0 8px", borderRadius: 6 }}
+            >
+              {!allOllamaModels.includes(ollamaState?.roleModels?.architect || "qwen3:8b") && (
+                <option value={ollamaState?.roleModels?.architect || "qwen3:8b"}>
+                  {ollamaState?.roleModels?.architect || "qwen3:8b"}
+                </option>
+              )}
+              {allOllamaModels.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {(ollamaState?.customModels?.length || 0) > 0 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {ollamaState!.customModels.map((m) => (
+              <span key={m} className="fmf-badge is-cyan" style={{ gap: 6 }}>
+                <span>{m}</span>
+                {onUpdateOllama && (
+                  <button
+                    type="button"
+                    aria-label={`Usuń własny model ${m}`}
+                    onClick={() => onUpdateOllama({ removeModel: m })}
+                    style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700 }}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="ots-surface-card" style={{ display: "grid", gap: 10 }}>
         <div className="ots-zone-kicker">KONTA I AUTORYZACJA OAUTH ({accounts.filter((a) => a.connected).length}/{accounts.length})</div>
         <div className="fmf-accounts-grid">
@@ -103,7 +290,7 @@ export default function ForgeProvidersView({
                   <button
                     type="button"
                     className="fmf-btn"
-                    style={{ minHeight: 32, fontSize: 12 }}
+                    style={{ minHeight: 40, fontSize: 12.5 }}
                     disabled={loggingInId === acc.loginHarnessId}
                     onClick={() => onLoginHarness(acc.loginHarnessId!)}
                   >
@@ -195,7 +382,7 @@ export default function ForgeProvidersView({
               <div className="muted" style={{ fontSize: 12 }}>{item.speedLabelPl} · {item.providerLabel}</div>
               <div className="fmf-model-desc"><span className="fmf-model-tag-ok">Do czego:</span> {item.bestForPl}</div>
               <div className="fmf-model-desc"><span className="fmf-model-tag-warn">Unikać:</span> {item.avoidWhenPl}</div>
-              <button type="button" className="fmf-btn" style={{ minHeight: 32, fontSize: 12 }} onClick={() => onPickModel(item)}>
+              <button type="button" className="fmf-btn" style={{ minHeight: 40, fontSize: 12.5 }} onClick={() => onPickModel(item)}>
                 Wybierz ten model
               </button>
             </article>

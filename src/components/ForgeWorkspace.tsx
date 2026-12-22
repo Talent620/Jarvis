@@ -78,6 +78,10 @@ import {
   updateNonstopQueueConfig,
   enqueueNonstopCustomTask,
   triggerNonstopQueueTick,
+  resetSkippedNonstopTasks,
+  fetchForgeOllamaModels,
+  updateForgeOllamaConfig,
+  pullForgeOllamaModel,
   FALLBACK_FORGE_MODEL_CATALOG,
   getForgeGuardrails,
   getForgeHarnessesStatus,
@@ -105,6 +109,7 @@ import {
   type ForgeDailyImproverFinding,
   type ForgeDailyImproverStatus,
   type ForgeNonstopQueueStatus,
+  type ForgeOllamaModelsState,
   type ForgeGuardrailConfig,
   type ForgeHardwareProfile,
   type ForgeHarnessId,
@@ -188,6 +193,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [nonstopFormOpen, setNonstopFormOpen] = useState<boolean>(false);
   const [nonstopTitle, setNonstopTitle] = useState<string>("");
   const [nonstopPrompt, setNonstopPrompt] = useState<string>("");
+  const [fullAutonomy, setFullAutonomy] = usePersistentState<boolean>("forge", "fullAutonomy", true);
+  const [ollamaState, setOllamaState] = useState<ForgeOllamaModelsState | null>(null);
+  const [ollamaBusy, setOllamaBusy] = useState<boolean>(false);
   const [matrixTheme, setMatrixTheme] = usePersistentState<boolean>("forge", "matrixTheme", true);
   const [rainPaused, setRainPaused] = usePersistentState<boolean>("forge", "rainPaused", false);
   const [selectedEngine, setSelectedEngine] = usePersistentState<ForgeHarnessId>("forge", "engine", "forge_free_mesh");
@@ -405,6 +413,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       }).catch(() => {});
       void fetchNonstopQueueStatus(repoPath || undefined).then((st) => {
         if (st && st.ok) setNonstopStatus(st);
+      }).catch(() => {});
+      void fetchForgeOllamaModels(false).then((st) => {
+        if (st && st.ok) setOllamaState(st);
       }).catch(() => {});
       if (catRes && catRes.ok && Array.isArray(catRes.catalog) && catRes.catalog.length > 0) {
         setModelCatalog(catRes.catalog);
@@ -768,6 +779,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
         goal: g,
         repoPath: repoPath.trim() || undefined,
         costPolicy: effectivePolicy,
+        fullAutonomy,
       });
       if (started.run) {
         setActiveRun(started.run);
@@ -1046,6 +1058,52 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       }
     } finally {
       setNonstopBusy(false);
+    }
+  };
+
+  const handleResetSkippedNonstop = async () => {
+    if (nonstopBusy) return;
+    setNonstopBusy(true);
+    try {
+      const res = await resetSkippedNonstopTasks(repoPath || undefined);
+      if (res.status && res.status.ok) setNonstopStatus(res.status);
+      setNotice(
+        res.ok
+          ? `🔄 Przywrócono ${res.resetCount || 0} pominiętych zadań do kolejki 24/7.`
+          : (res.error || "Nie udało się przywrócić pominiętych zadań."),
+      );
+    } finally {
+      setNonstopBusy(false);
+    }
+  };
+
+  const handleUpdateOllama = async (patch: {
+    endpoint?: string;
+    addModel?: string;
+    removeModel?: string;
+    activeModel?: string;
+    roleModels?: Partial<{ architect: string; developer: string; debugger: string; reviewer: string }>;
+  }) => {
+    if (ollamaBusy) return;
+    setOllamaBusy(true);
+    try {
+      const st = await updateForgeOllamaConfig(patch);
+      setOllamaState(st);
+      setNotice(st.ok ? `🦙 Zapisano konfigurację Ollama (${st.endpoint}).` : (st.error || "Błąd konfiguracji Ollama."));
+    } finally {
+      setOllamaBusy(false);
+    }
+  };
+
+  const handlePullOllama = async (model: string) => {
+    if (ollamaBusy) return;
+    setOllamaBusy(true);
+    try {
+      const res = await pullForgeOllamaModel(model);
+      if (res.state) setOllamaState(res.state);
+      setNotice(res.ok ? `⬇ Rozpoczęto pobieranie modelu Ollama: ${model}` : (res.error || "Nie udało się uruchomić ollama pull."));
+    } finally {
+      setOllamaBusy(false);
     }
   };
 
@@ -1519,6 +1577,10 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             onLoginHarness={(id) => void handleLoginHarness(id)}
             onPickModel={handlePickCatalogModel}
             memory={memory}
+            ollamaState={ollamaState}
+            ollamaBusy={ollamaBusy}
+            onUpdateOllama={(p) => void handleUpdateOllama(p)}
+            onPullOllama={(m) => void handlePullOllama(m)}
           />
         )}
 
@@ -1546,7 +1608,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               <div className="fmf-status-tile">
                 <span className="fmf-status-label">Serwer & Prywatność</span>
                 <span className="fmf-status-value">
-                  {connected ? "🟢 :3220 Online" : "🟡 Tryb Lokalny"} · {PRIVACY_POLICY_PL[guardrails?.repoPrivacyPolicy || "eea_safe_free"]}
+                  {connected ? "🟢 :3220 Online" : "🔴 :3220 Offline"} · {PRIVACY_POLICY_PL[guardrails?.repoPrivacyPolicy || "eea_safe_free"]}
                 </span>
               </div>
               <div className="fmf-status-tile">
@@ -1588,6 +1650,9 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 </button>
                 <button type="button" className="fmf-btn" onClick={() => setShowGuardrails((v) => !v)} data-testid="forge-toggle-guardrails-btn">
                   {showGuardrails ? "Ukryj prompty ochronne" : `🛡 Prompty ochronne (${activeGuardRulesCount})`}
+                </button>
+                <button type="button" className="fmf-btn" onClick={() => setActiveSection("providers")} data-testid="forge-open-ollama-btn">
+                  🦙 Własne Ollama ({(ollamaState?.installedModels.length || 0) + (ollamaState?.customModels.length || 0)})
                 </button>
                 <button type="button" className="fmf-btn" onClick={() => setShowAccounts((v) => !v)} data-testid="forge-toggle-accounts-btn">
                   {showAccounts ? "Ukryj konta" : `Pokaż konta (${accountsConnectedCount}/${accounts.length || 10})`}
@@ -1876,6 +1941,16 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                     </select>
                   )}
                   <span className="ots-pill is-emerald ots-tabular">0,00 PLN DEFAULT</span>
+                  <button
+                    type="button"
+                    className={`fmf-btn${fullAutonomy ? " is-active-autonomy" : ""}`}
+                    style={{ minHeight: 34, padding: "0 10px", fontSize: 12 }}
+                    onClick={() => setFullAutonomy(!fullAutonomy)}
+                    data-testid="forge-full-autonomy-toggle"
+                    title="Pełna autonomia narzędzi jak Antigravity (nadal chroni limit 0,00 PLN i sekrety)"
+                  >
+                    {fullAutonomy ? "⚡ Pełna Autonomia: WŁ." : "🛡 Pełna Autonomia: WYŁ."}
+                  </button>
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
@@ -1926,6 +2001,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                     type="button"
                     className="fmf-preset-chip"
                     onClick={() => {
+                      setAutoRouterEnabled(false);
                       setSelectedEngine(preset.engine);
                       setEngineMode(preset.mode);
                       setGoal(preset.prompt);
@@ -1956,28 +2032,30 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                     Kolejka ulepszania JARVIS-a ({nonstopStatus?.counts?.completed ?? 0}/{nonstopStatus?.counts?.total ?? 120})
                   </div>
                 </div>
-                <span className={`fmf-badge ${!nonstopStatus?.config?.enabled ? "is-warn" : nonstopStatus?.queueState === "WAITING_FOR_FREE_QUOTA" ? "is-warn" : nonstopStatus?.queueState === "RUNNING" ? "is-ok" : "is-cyan"}`}>
-                  {!nonstopStatus?.config?.enabled
-                    ? "WYŁĄCZONO — LIMITY DLA CIEBIE"
-                    : nonstopStatus?.queueState === "WAITING_FOR_FREE_QUOTA"
-                      ? `CZEKA NA LIMIT (${nonstopStatus.nextQuotaResumeAt ? new Date(nonstopStatus.nextQuotaResumeAt).toLocaleTimeString("pl-PL") : "auto"})`
-                      : nonstopStatus?.queueState === "RUNNING"
-                        ? "PRACUJE W WORKTREE"
-                        : nonstopStatus?.queueState === "YIELDING_TO_USER"
-                          ? "USTĘPUJE TWOJEJ MISJI"
-                          : "GOTOWA (AUTO-WZNAWIANIE)"}
+                <span className={`fmf-badge ${!(nonstopStatus?.config?.enabled ?? false) ? "is-warn" : nonstopStatus?.queueState === "WAITING_FOR_FREE_QUOTA" ? "is-warn" : nonstopStatus?.queueState === "RUNNING" ? "is-ok" : "is-cyan"}`}>
+                  {!nonstopStatus
+                    ? "ŁADOWANIE STANU…"
+                    : !nonstopStatus.config?.enabled
+                      ? "WYŁĄCZONO — LIMITY DLA CIEBIE"
+                      : nonstopStatus.queueState === "WAITING_FOR_FREE_QUOTA"
+                        ? `CZEKA NA LIMIT (${nonstopStatus.nextQuotaResumeAt ? new Date(nonstopStatus.nextQuotaResumeAt).toLocaleTimeString("pl-PL") : "auto"})`
+                        : nonstopStatus.queueState === "RUNNING"
+                          ? "PRACUJE W WORKTREE"
+                          : nonstopStatus.queueState === "YIELDING_TO_USER"
+                            ? "USTĘPUJE TWOJEJ MISJI"
+                            : "GOTOWA (AUTO-WZNAWIANIE)"}
                 </span>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <button
                   type="button"
-                  className={`fmf-btn${nonstopStatus?.config?.enabled !== false ? " fmf-btn-primary" : ""}`}
+                  className={`fmf-btn${nonstopStatus?.config?.enabled ? " fmf-btn-primary" : ""}`}
                   style={{ minHeight: 44, fontSize: 12.5 }}
                   disabled={nonstopBusy}
-                  onClick={() => void handleToggleNonstopQueue(!(nonstopStatus?.config?.enabled ?? true))}
+                  onClick={() => void handleToggleNonstopQueue(!(nonstopStatus?.config?.enabled ?? false))}
                   data-testid="forge-nonstop-autonomy-toggle"
                 >
-                  {nonstopStatus?.config?.enabled !== false
+                  {nonstopStatus?.config?.enabled
                     ? "🟢 Autonomiczna praca 24/7: WŁ. (Wyłącz, by zachować limity free)"
                     : "⏸ Autonomiczna praca 24/7: WYŁ. (Kliknij, by wznowić)"}
                 </button>
@@ -2012,7 +2090,44 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                 >
                   {nonstopFormOpen ? "Zamknij formularz" : "➕ Dodaj własny prompt"}
                 </button>
+                {(nonstopStatus?.counts?.skippedSafe || 0) > 0 && (
+                  <button
+                    type="button"
+                    className="fmf-btn"
+                    style={{ minHeight: 44, fontSize: 12.5 }}
+                    disabled={nonstopBusy}
+                    onClick={() => void handleResetSkippedNonstop()}
+                    data-testid="forge-nonstop-reset-skipped-btn"
+                  >
+                    🔄 Przywróć pominięte ({nonstopStatus?.counts?.skippedSafe || 0})
+                  </button>
+                )}
               </div>
+              <div className="fmf-nonstop-progress" role="progressbar" aria-valuenow={nonstopStatus?.counts?.completed ?? 0} aria-valuemin={0} aria-valuemax={nonstopStatus?.counts?.total ?? 120} aria-label="Postęp kolejki 24/7">
+                <div
+                  className="fmf-nonstop-progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.round(((nonstopStatus?.counts?.completed ?? 0) / Math.max(1, nonstopStatus?.counts?.total ?? 120)) * 100))}%`,
+                  }}
+                />
+              </div>
+              <div className="fmf-nonstop-stats-row ots-tabular">
+                <span className="fmf-nonstop-stat">✅ Ukończone: {nonstopStatus?.counts?.completed ?? 0}</span>
+                <span className="fmf-nonstop-stat">⏳ W kolejce: {nonstopStatus?.counts?.pending ?? 0}</span>
+                <span className="fmf-nonstop-stat">📦 Do zastosowania: {nonstopStatus?.counts?.readyToApply ?? 0}</span>
+                <span className="fmf-nonstop-stat">🛡 Pominięte: {nonstopStatus?.counts?.skippedSafe ?? 0}</span>
+              </div>
+              {(nonstopStatus?.recentTasks || []).length > 0 && (
+                <div style={{ display: "grid", gap: 3, marginTop: 2 }}>
+                  <div className="fmf-account-sub" style={{ fontWeight: 600 }}>Ostatnio przetworzone:</div>
+                  {(nonstopStatus?.recentTasks || []).slice(0, 3).map((t) => (
+                    <div key={t.id} className="fmf-account-sub ots-tabular">
+                      • <strong>{t.status}</strong> — {t.title}
+                      {t.lastModel ? <span className="muted"> · model: <code>{t.lastModel}</code></span> : null}
+                    </div>
+                  ))}
+                </div>
+              )}
               {nonstopStatus?.lastSummary && (
                 <div className="fmf-account-sub ots-tabular" style={{ marginTop: 4 }}>
                   {nonstopStatus.lastSummary}
@@ -2161,6 +2276,16 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                           🛑 Odrzuć operację
                         </button>
                       )}
+                      {!activeBusy && (activeRun.status === "blocked" || activeRun.status === "paused") && (
+                        <button type="button" className="fmf-btn fmf-btn-primary" onClick={() => void handleResume()}>
+                          ▶ Wznów z checkpointu
+                        </button>
+                      )}
+                      {!activeBusy && activeRun.modifiedFiles.length > 0 && (
+                        <button type="button" className="fmf-btn" onClick={() => requestRollback(activeRun)}>
+                          ↩ Cofnij zmiany
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2179,6 +2304,17 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
                     )}
                     {!activeBusy && (activeRun.status === "paused" || activeRun.status === "blocked") && (
                       <button type="button" className="ows-tool-btn is-on" onClick={() => void handleResume()}><Play size={13} /> Wznów</button>
+                    )}
+                    {!activeBusy && (
+                      <button
+                        type="button"
+                        className="ows-tool-btn"
+                        onClick={() => setActiveRun(null)}
+                        data-testid="forge-dismiss-run-btn"
+                        title="Zamknij kartę tej misji na ekranie głównym (historia pozostaje w zakładce Misje)"
+                      >
+                        ✕ Zamknij kartę misji
+                      </button>
                     )}
                     <span className={normalizeMissionStatus(activeRun.status).badgeClass}>
                       {normalizeMissionStatus(activeRun.status).code}
@@ -2238,11 +2374,20 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               </div>
             )}
 
-            {renderEvidenceBlock()}
-
-            <div className="ots-zones-split">
-              {renderCodeReviewBlock()}
-              {renderEvolutionBlock()}
+            <div className="fmf-quick-jump-bar" aria-label="Szybkie przejścia do sekcji Forge">
+              <span className="fmf-section-kicker" style={{ marginRight: 6 }}>SZYBKIE PRZEJŚCIA:</span>
+              <button type="button" className="fmf-btn" style={{ minHeight: 36 }} onClick={() => setActiveSection("review")}>
+                🔍 Code Review & Diff ({(activeRun?.modifiedFiles.length || 0) + daemonReadyCount})
+              </button>
+              <button type="button" className="fmf-btn" style={{ minHeight: 36 }} onClick={() => setActiveSection("evidence")}>
+                📋 Dowody & Ślady ({traces.length + (activeRun?.testResults.length || 0)})
+              </button>
+              <button type="button" className="fmf-btn" style={{ minHeight: 36 }} onClick={() => setActiveSection("evolution")}>
+                🧬 Ewolucja ({backlogItems.length + shadowCards.length + opportunities.length})
+              </button>
+              <button type="button" className="fmf-btn" style={{ minHeight: 36 }} onClick={() => setActiveSection("providers")}>
+                🦙 Własne Modele Ollama
+              </button>
             </div>
           </>
         )}

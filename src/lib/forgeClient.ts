@@ -586,6 +586,7 @@ export async function startAutopilotRun(opts: {
   repoPath?: string;
   costPolicy?: ForgeCostPolicy;
   initiatedBy?: "user" | "agent";
+  fullAutonomy?: boolean;
   wait?: boolean;
 }): Promise<{
   ok: boolean;
@@ -611,6 +612,7 @@ export async function startAutopilotRun(opts: {
         repoPath: opts.repoPath || undefined,
         costPolicy: policy,
         initiatedBy: opts.initiatedBy || "user",
+        fullAutonomy: opts.fullAutonomy === true,
         wait: opts.wait === true,
         providerKeys: collectJarvisProviderKeys(policy),
       }),
@@ -1601,6 +1603,119 @@ export async function resetNonstopQueueTask(taskId: string, repoPath?: string): 
       estimatedCostPln: 0,
       error: err instanceof Error ? err.message : String(err),
     };
+  }
+}
+
+export async function resetSkippedNonstopTasks(repoPath?: string): Promise<{
+  ok: boolean;
+  resetCount?: number;
+  status?: ForgeNonstopQueueStatus;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/nonstop-queue/reset-skipped", {
+      method: "POST",
+      body: JSON.stringify({ repoPath: repoPath || undefined }),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+// === Własne modele Ollama (Lokalne i LAN · 0,00 PLN) ===
+
+export interface ForgeOllamaPullState {
+  status: "idle" | "pulling" | "done" | "error";
+  model: string | null;
+  message: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface ForgeOllamaModelsState {
+  ok: boolean;
+  online: boolean;
+  endpoint: string;
+  installedModels: string[];
+  customModels: string[];
+  roleModels: {
+    architect: string;
+    developer: string;
+    debugger: string;
+    reviewer: string;
+  };
+  pullState: ForgeOllamaPullState;
+  error?: string;
+}
+
+export async function fetchForgeOllamaModels(probe = true): Promise<ForgeOllamaModelsState> {
+  try {
+    return await forgeFetch<ForgeOllamaModelsState>(`/api/ollama/models?probe=${probe ? "1" : "0"}`, {
+      method: "GET",
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      online: false,
+      endpoint: "http://127.0.0.1:11434",
+      installedModels: [],
+      customModels: [],
+      roleModels: {
+        architect: "qwen3:8b",
+        developer: "qwen2.5-coder:7b",
+        debugger: "qwen2.5-coder:7b",
+        reviewer: "qwen3:8b",
+      },
+      pullState: { status: "idle", model: null, message: "", startedAt: null, finishedAt: null },
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function updateForgeOllamaConfig(patch: {
+  endpoint?: string;
+  addModel?: string;
+  removeModel?: string;
+  activeModel?: string;
+  roleModels?: Partial<{ architect: string; developer: string; debugger: string; reviewer: string }>;
+}): Promise<ForgeOllamaModelsState> {
+  try {
+    return await forgeFetch<ForgeOllamaModelsState>("/api/ollama/config", {
+      method: "POST",
+      body: JSON.stringify(patch),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      online: false,
+      endpoint: patch.endpoint || "http://127.0.0.1:11434",
+      installedModels: [],
+      customModels: [],
+      roleModels: {
+        architect: "qwen3:8b",
+        developer: "qwen2.5-coder:7b",
+        debugger: "qwen2.5-coder:7b",
+        reviewer: "qwen3:8b",
+      },
+      pullState: { status: "idle", model: null, message: "", startedAt: null, finishedAt: null },
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function pullForgeOllamaModel(model: string): Promise<{
+  ok: boolean;
+  pullState?: ForgeOllamaPullState;
+  state?: ForgeOllamaModelsState;
+  error?: string;
+}> {
+  try {
+    return await forgeFetch("/api/ollama/pull", {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 

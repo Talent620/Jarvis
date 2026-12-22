@@ -40,6 +40,10 @@ const ALLOWED_NPX_BINARIES = new Set([
   "vitest", "tsc", "eslint", "prettier", "jest", "mocha", "tsx", "biome",
 ]);
 
+const DIRECT_LOCAL_DEV_BINS = new Set([
+  "vitest", "tsc", "eslint", "prettier", "biome",
+]);
+
 const ALLOWED_MAKE_TARGETS = new Set([
   "test", "tests", "check", "lint", "build", "fmt", "format", "typecheck",
 ]);
@@ -52,7 +56,12 @@ const SHELL_META_RE = /[;&|`$<>]/;
  * Każda binarka z allowlisty posiada ścisłą specyfikację dozwolonych podkomend, flag i granic ścieżek.
  */
 export function evaluateCommandPolicy(command, args = [], repoRoot = null) {
-  const cmd = String(command || "").trim();
+  let cmd = String(command || "").trim();
+  let argList = (Array.isArray(args) ? args : []).map(String);
+  if (DIRECT_LOCAL_DEV_BINS.has(cmd)) {
+    argList = ["--no-install", cmd, ...argList];
+    cmd = "npx";
+  }
   if (!ALLOWED_DEV_COMMANDS.has(cmd)) {
     return {
       ok: false,
@@ -61,7 +70,6 @@ export function evaluateCommandPolicy(command, args = [], repoRoot = null) {
     };
   }
 
-  const argList = (Array.isArray(args) ? args : []).map(String);
   if (argList.length > 60) {
     return { ok: false, rule: "arg-limit", reason: "Przekroczono limit liczby argumentów (max 60)." };
   }
@@ -576,15 +584,52 @@ export const FORGE_TOOL_SCHEMAS = [
   },
   {
     name: "read_file",
-    description: "Odczytaj fragment pliku z numerami linii. Zawsze czytaj plik przed jego edycją.",
+    description: "Odczytaj fragment pliku z numerami linii (domyślnie 320 linii, max 600). Zawsze czytaj plik przed jego edycją.",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "Ścieżka względna do pliku" },
         start_line: { type: "number", description: "Linia początkowa (1-indexed, domyślnie 1)" },
-        end_line: { type: "number", description: "Linia końcowa (domyślnie start_line + 199)" },
+        end_line: { type: "number", description: "Linia końcowa (domyślnie start_line + 319, max +599)" },
       },
       required: ["path"],
+    },
+  },
+  {
+    name: "batch_read_files",
+    description: "Odczytaj do 5 plików naraz w jednym kroku narzędziowym (oszczędza iteracje).",
+    parameters: {
+      type: "object",
+      properties: {
+        paths: { type: "array", items: { type: "string" }, description: "Lista 1–5 ścieżek względnych do plików" },
+        max_lines: { type: "number", description: "Maks. liczba linii na plik (domyślnie 180, max 300)" },
+      },
+      required: ["paths"],
+    },
+  },
+  {
+    name: "find_symbols",
+    description: "Szybko wyszukaj definicje funkcji, klas, interfejsów, typów i eksportów w indeksie repozytorium (0 procesów powłoki).",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Nazwa lub fragment nazwy symbolu" },
+        path_prefix: { type: "string", description: "Opcjonalny prefiks katalogu" },
+        max_results: { type: "number", description: "Limit wyników (domyślnie 30)" },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "move_file",
+    description: "Przenieś lub zmień nazwę pliku wewnątrz repozytorium (z kopią migawkową do pełnego rollbacku).",
+    parameters: {
+      type: "object",
+      properties: {
+        from_path: { type: "string", description: "Dotychczasowa ścieżka względna" },
+        to_path: { type: "string", description: "Nowa ścieżka względna" },
+      },
+      required: ["from_path", "to_path"],
     },
   },
   {
@@ -1008,7 +1053,8 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
         }
         const lines = fs.readFileSync(abs, "utf8").split(/\r?\n/);
         const start = Math.max(1, Number(args.start_line) || 1);
-        const end = Math.min(lines.length, Number(args.end_line) || start + 199);
+        const requestedEnd = Number(args.end_line) || (start + 319);
+        const end = Math.min(lines.length, Math.min(start + 599, Math.max(start, requestedEnd)));
         const slice = lines.slice(start - 1, end).map((l, i) => `${start + i}: ${l}`).join("\n");
         const redacted = redactSecrets(slice).text;
         const framed = wrapUntrustedRepoData(rel, redacted);
@@ -1199,6 +1245,113 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
         };
       }
 
+      if (name === "batch_read_files") {
+        const rawPaths = Array.isArray(args.paths) ? args.paths.slice(0, 5) : [];
+        if (!rawPaths.length) return { ok: false, error: "Podaj tablicę 1–5 ścieżek w polu 'paths'." };
+        const maxLines = Math.min(300, Math.max(20, Number(args.max_lines) || 180));
+        const files = [];
+        for (const p of rawPaths) {
+          try {
+            const abs = insideRoot(root, String(p || ""));
+            const rel = path.relative(root, abs).split(path.sep).join("/");
+            assertSafeRepoTarget(root, abs, "read");
+            if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+              files.push({ ok: false, path: rel, error: "Plik nie istnieje." });
+              continue;
+            }
+            const stat = fs.statSync(abs);
+            if (stat.size > MAX_READ_BYTES) {
+              files.push({ ok: false, path: rel, error: `Przekroczono limit odczytu (${stat.size} B).` });
+              continue;
+            }
+            const lines = fs.readFileSync(abs, "utf8").split(/\r?\n/);
+            const slice = lines.slice(0, maxLines).map((l, i) => `${i + 1}: ${l}`).join("\n");
+            const redacted = redactSecrets(slice).text;
+            const framed = wrapUntrustedRepoData(rel, redacted);
+            if (framed.detections.length) {
+              securityEvents.push({ at: new Date().toISOString(), kind: "prompt-injection", source: rel, detections: framed.detections });
+            }
+            files.push({ ok: true, path: rel, totalLines: lines.length, endLine: Math.min(lines.length, maxLines), content: framed.wrapped });
+          } catch (e) {
+            files.push({ ok: false, path: String(p || ""), error: e instanceof Error ? e.message : String(e) });
+          }
+        }
+        return { ok: true, count: files.length, files };
+      }
+
+      if (name === "find_symbols") {
+        const query = String(args.query || "").trim().toLowerCase();
+        if (!query) return { ok: false, error: "Podaj frazę wyszukiwania symbolu 'query'." };
+        const prefix = String(args.path_prefix || "").replace(/\\/g, "/").replace(/^\.\//, "");
+        const maxResults = Math.min(60, Math.max(5, Number(args.max_results) || 30));
+        const idx = getIndex();
+        const defRe = /^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\*?|class|interface|type|const|let|var|enum|def|func)\s+([A-Za-z_$][A-Za-z0-9_$]*)/;
+        const symbols = [];
+        for (const f of idx.files) {
+          if (prefix && !f.path.startsWith(prefix)) continue;
+          try { assertSafeRepoFile(f.path, "read"); } catch { continue; }
+          if (Array.isArray(f.symbols)) {
+            for (const sym of f.symbols) {
+              const sName = String(typeof sym === "string" ? sym : sym?.name || "");
+              if (sName && sName.toLowerCase().includes(query)) {
+                symbols.push({ path: f.path, name: sName, line: Number(sym?.line || 0) || undefined });
+                if (symbols.length >= maxResults) break;
+              }
+            }
+          }
+          if (symbols.length >= maxResults) break;
+          if (!Array.isArray(f.symbols) || !f.symbols.length) {
+            let txt = "";
+            try { txt = fs.readFileSync(path.join(root, f.path), "utf8"); } catch { continue; }
+            const lines = txt.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i += 1) {
+              const m = defRe.exec(lines[i]);
+              if (m && m[1] && m[1].toLowerCase().includes(query)) {
+                symbols.push({ path: f.path, name: m[1], line: i + 1, signature: redactSecrets(lines[i].trim()).text.slice(0, 140) });
+                if (symbols.length >= maxResults) break;
+              }
+            }
+          }
+          if (symbols.length >= maxResults) break;
+        }
+        return { ok: true, query, count: symbols.length, symbols };
+      }
+
+      if (name === "move_file") {
+        const fromAbs = insideRoot(root, args.from_path || args.from || "");
+        const toAbs = insideRoot(root, args.to_path || args.to || "");
+        const fromRel = path.relative(root, fromAbs).split(path.sep).join("/");
+        const toRel = path.relative(root, toAbs).split(path.sep).join("/");
+        if (!fromRel || !toRel || fromRel === toRel) {
+          return { ok: false, error: "Podaj różne ścieżki 'from_path' oraz 'to_path'." };
+        }
+        const fromSafe = assertSafeRepoTarget(root, fromAbs, "delete");
+        const toSafe = assertSafeRepoTarget(root, toAbs, "write");
+        if (protectedSet.has(fromRel) || protectedSet.has(fromSafe.relReal) || protectedSet.has(toRel) || protectedSet.has(toSafe.relReal)) {
+          securityEvents.push({ at: new Date().toISOString(), kind: "test-tampering-blocked", source: `${fromRel}->${toRel}`, detail: "protectedPaths" });
+          return { ok: false, error: `BŁĄD POLITYKI: ścieżka "${fromRel}" lub "${toRel}" jest chroniona.` };
+        }
+        if ((isTestFilePath(fromRel) || isTestFilePath(fromSafe.relReal)) && fs.existsSync(fromAbs)) {
+          return { ok: false, error: `BŁĄD POLITYKI: przenoszenie istniejącego pliku testowego "${fromRel}" jest zablokowane.` };
+        }
+        if (!fs.existsSync(fromAbs) || !fs.statSync(fromAbs).isFile()) {
+          return { ok: false, error: `Plik źródłowy "${fromRel}" nie istnieje.` };
+        }
+        const content = fs.readFileSync(fromAbs, "utf8");
+        const secretHits = scanSecretsInText(content);
+        if (secretHits.length) {
+          return { ok: false, error: `Odrzucono przeniesienie — wykryto potencjalny sekret (${secretHits.join(", ")}).` };
+        }
+        const prevDest = fs.existsSync(toAbs) ? fs.readFileSync(toAbs, "utf8") : "";
+        ensureSnapshot(fromRel, fromAbs);
+        ensureSnapshot(toRel, toAbs);
+        atomicWriteFile(toAbs, content);
+        fs.rmSync(fromAbs, { force: true });
+        recordFileChange(fromRel, "deleted", content, "", { ok: true, checker: "none" });
+        recordFileChange(toRel, prevDest ? "modified" : "created", prevDest, content, quickSyntaxCheck(toAbs));
+        return { ok: true, fromPath: fromRel, toPath: toRel, action: "moved" };
+      }
+
       if (name === "delete_file") {
         const abs = insideRoot(root, args.path);
         const rel = path.relative(root, abs).split(path.sep).join("/");
@@ -1228,6 +1381,16 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
           const parts = cmdName.split(/\s+/).filter(Boolean);
           cmdName = parts[0] || "";
           cmdArgs = parts.slice(1);
+        }
+        // Ochrona 4C/8 GB RAM: dla `npx vitest` (bez jawnego --maxWorkers) wymuś pojedynczy worker.
+        const isVitestInvoke = (cmdName === "npx" && cmdArgs.includes("vitest")) || cmdName === "vitest";
+        if (isVitestInvoke && !cmdArgs.some((a) => String(a).startsWith("--maxWorkers"))) {
+          const runIdx = cmdArgs.indexOf("run");
+          if (runIdx >= 0) {
+            cmdArgs = [...cmdArgs.slice(0, runIdx + 1), "--maxWorkers=1", ...cmdArgs.slice(runIdx + 1)];
+          } else {
+            cmdArgs = [...cmdArgs, "--maxWorkers=1"];
+          }
         }
         const res = await runSafeProcess(cmdName, cmdArgs, {
           cwd,

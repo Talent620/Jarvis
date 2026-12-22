@@ -825,7 +825,7 @@ function buildSingleHarnessInvocation({ harnessId, prompt, mode = "read_only", e
       ? { ANTHROPIC_API_KEY: firstPoolKey(runtimeKeys?.anthropic || process.env.ANTHROPIC_API_KEY) }
       : {};
     const args = safeMode === "write"
-      ? ["-p", prompt, "--allowedTools", "Read,Edit,Bash", "--output-format", "stream-json"]
+      ? ["-p", prompt, "--allowedTools", "Read,Edit,Write,MultiEdit,Glob,Grep,LS,Bash", "--output-format", "stream-json"]
       : ["-p", prompt, "--allowedTools", "Read", "--output-format", "stream-json"];
     if (guardrailBlock) {
       args.push("--append-system-prompt", guardrailBlock);

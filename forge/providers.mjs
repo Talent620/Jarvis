@@ -149,13 +149,14 @@ export const FORGE_PROVIDERS = {
     privacyNote: "Do prototypowania i rozwoju.",
     contextChars: 48_000,
     roleModels: {
-      architect: "qwen/qwen4-35b-a3b",
+      architect: "nvidia/nemotron-3-ultra-550b-a55b",
       developer: "qwen/qwen4-35b-a3b",
       debugger: "qwen/qwen4-35b-a3b",
       reviewer: "nvidia/nemotron-3.5-lightning-30b-a3b",
     },
     fallbackModels: [
       "qwen/qwen4-35b-a3b",
+      "nvidia/nemotron-3-ultra-550b-a55b",
       "nvidia/nemotron-3.5-lightning-30b-a3b",
       "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -188,7 +189,10 @@ export const FORGE_PROVIDERS = {
       "google/gemma-4-26b-a4b-it:free",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
       "nvidia/nemotron-3.5-lightning:free",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
       "scaledown/toolcall:free",
+      "scaledown/toolcall-fast:free",
+      "recursive/flint-v1.1:free",
       "openrouter/free",
     ],
     rolePriority: { architect: 84, developer: 86, debugger: 85, reviewer: 86 },
@@ -232,6 +236,31 @@ export const FORGE_PROVIDERS = {
       reviewer: "Meta-Llama-3.3-70B-Instruct",
     },
     rolePriority: { architect: 80, developer: 87, debugger: 84, reviewer: 80 },
+  },
+  siliconflow: {
+    id: "siliconflow",
+    label: "SiliconFlow Free Tier (Qwen/DeepSeek/GLM)",
+    costTier: "free_api",
+    protocol: "openai",
+    endpoint: "https://api.siliconflow.com/v1/chat/completions",
+    envKeys: ["SILICONFLOW_API_KEY"],
+    requiresKey: true,
+    limitsNote: "Darmowe warianty modeli open-weight (Qwen2.5-Coder 7B, Qwen3 8B, DeepSeek-R1 8B, GLM-4 9B), OpenAI-compat.",
+    privacyNote: "API chmurowe; nie wysyłać sekretów.",
+    contextChars: 32_000,
+    roleModels: {
+      architect: "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+      developer: "Qwen/Qwen2.5-Coder-7B-Instruct",
+      debugger: "Qwen/Qwen3-8B",
+      reviewer: "THUDM/GLM-4-9B-0414",
+    },
+    fallbackModels: [
+      "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "Qwen/Qwen3-8B",
+      "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+      "THUDM/GLM-4-9B-0414",
+    ],
+    rolePriority: { architect: 76, developer: 82, debugger: 79, reviewer: 78 },
   },
   cloudflare: {
     id: "cloudflare",
@@ -2229,12 +2258,94 @@ export function createProviderPool({
     };
   }
 
+  let customOllamaModels = [];
+
+  function isValidOllamaModelTag(tag) {
+    return /^[A-Za-z0-9._:/-]{2,120}$/.test(String(tag || "").trim());
+  }
+
+  function getOllamaConfig() {
+    const oll = registry.ollama || {};
+    return {
+      endpoint: sanitizeOllamaUrl(ollamaProbeCache.url) || sanitizeOllamaUrl(oll.endpoint) || "http://127.0.0.1:11434",
+      online: Boolean(ollamaProbeCache.online),
+      installedModels: [...(ollamaProbeCache.models || [])],
+      customModels: [...customOllamaModels],
+      roleModels: {
+        architect: oll.roleModels?.architect || "qwen3:8b",
+        developer: oll.roleModels?.developer || "qwen2.5-coder:7b",
+        debugger: oll.roleModels?.debugger || "qwen2.5-coder:7b",
+        reviewer: oll.roleModels?.reviewer || "qwen3:8b",
+      },
+    };
+  }
+
+  function updateOllamaConfig(patch = {}) {
+    if (!registry.ollama) return { ok: false, error: "Brak konfiguracji providera ollama." };
+    if (patch.endpoint !== undefined && String(patch.endpoint).trim() !== "") {
+      const safe = sanitizeOllamaUrl(String(patch.endpoint));
+      if (!safe) {
+        return { ok: false, error: "Nieprawidłowy lub zablokowany adres serwera Ollama (SSRF guard)." };
+      }
+      registry.ollama.endpoint = safe;
+      ollamaProbeCache = { checkedAt: 0, online: false, models: [], url: safe };
+    }
+    if (Array.isArray(patch.customModels)) {
+      const cleaned = [];
+      for (const m of patch.customModels) {
+        const tag = String(m || "").trim();
+        if (isValidOllamaModelTag(tag) && !cleaned.includes(tag)) cleaned.push(tag);
+      }
+      customOllamaModels = cleaned.slice(0, 40);
+    }
+    if (patch.addModel) {
+      const tag = String(patch.addModel).trim();
+      if (!isValidOllamaModelTag(tag)) {
+        return { ok: false, error: "Nieprawidłowa nazwa modelu Ollama (dozwolone: litery, cyfry, . _ : / -)." };
+      }
+      if (!customOllamaModels.includes(tag)) customOllamaModels = [tag, ...customOllamaModels].slice(0, 40);
+    }
+    if (patch.removeModel) {
+      const tag = String(patch.removeModel).trim();
+      customOllamaModels = customOllamaModels.filter((m) => m !== tag);
+    }
+    if (patch.activeModel) {
+      const tag = String(patch.activeModel).trim();
+      if (!isValidOllamaModelTag(tag)) {
+        return { ok: false, error: "Nieprawidłowa nazwa aktywnego modelu Ollama." };
+      }
+      registry.ollama.roleModels = {
+        ...registry.ollama.roleModels,
+        developer: tag,
+        debugger: tag,
+      };
+      if (!customOllamaModels.includes(tag)) customOllamaModels = [tag, ...customOllamaModels].slice(0, 40);
+    }
+    if (patch.roleModels && typeof patch.roleModels === "object") {
+      const nextRoles = { ...registry.ollama.roleModels };
+      for (const r of ["architect", "developer", "debugger", "reviewer"]) {
+        if (patch.roleModels[r] !== undefined && String(patch.roleModels[r]).trim()) {
+          const tag = String(patch.roleModels[r]).trim();
+          if (!isValidOllamaModelTag(tag)) {
+            return { ok: false, error: `Nieprawidłowa nazwa modelu dla roli ${r}.` };
+          }
+          nextRoles[r] = tag;
+        }
+      }
+      registry.ollama.roleModels = nextRoles;
+    }
+    registry.ollama.fallbackModels = [...customOllamaModels];
+    return { ok: true, ...getOllamaConfig() };
+  }
+
   return {
     hardware,
     probeOllama,
     probeModal,
     refreshOpenRouterFreeModels,
     getQuotaRenewalStatus,
+    getOllamaConfig,
+    updateOllamaConfig,
     getProviderMatrix,
     selectCandidatesForRole,
     invokeForRole,

@@ -55,8 +55,8 @@ afterEach(async () => {
 });
 
 describe("JARVIS Forge 10.0 — Katalog modeli, Auto-Router, Playbook SWE, Live Voice i Wiedza", () => {
-  it("1. FORGE_MODEL_CATALOG zawiera 11 kompletnych profili modeli i polskie opisy który do czego", () => {
-    expect(FORGE_MODEL_CATALOG).toHaveLength(11);
+  it("1. FORGE_MODEL_CATALOG zawiera 14 kompletnych profili modeli i polskie opisy który do czego", () => {
+    expect(FORGE_MODEL_CATALOG).toHaveLength(14);
     for (const item of FORGE_MODEL_CATALOG) {
       expect(item.id).toBeTruthy();
       expect(item.title).toBeTruthy();
@@ -164,7 +164,7 @@ describe("JARVIS Forge 10.0 — Katalog modeli, Auto-Router, Playbook SWE, Live 
       const catJson = await catRes.json();
       expect(catRes.status).toBe(200);
       expect(catJson.ok).toBe(true);
-      expect(catJson.catalog).toHaveLength(11);
+      expect(catJson.catalog).toHaveLength(14);
 
       const routeRes = await fetch(`${started.url}/api/models/route`, {
         method: "POST",

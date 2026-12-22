@@ -1,19 +1,31 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-22T01:33:51.906Z",
+  "generatedAt": "2026-12-22T02:01:14.897Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "d902752348eab64d995147c2972463e8cfa3f0ea",
-    "shortCommit": "d902752",
+    "commit": "e9ce2e61c052174f98c73582f78c1fc6cc8bc0fd",
+    "shortCommit": "e9ce2e6",
     "branch": "feat/jarvis-sovereign-nexus-v5",
     "dirty": true,
     "changes": [
       "M android/app/capacitor.build.gradle",
       " M android/capacitor.settings.gradle",
-      " M electron/main.cjs"
+      " M forge/cli-harnesses.mjs",
+      " M forge/engine.mjs",
+      " M forge/model-catalog-router.mjs",
+      " M forge/nonstop-autonomous-queue.mjs",
+      " M forge/providers.mjs",
+      " M forge/server.mjs",
+      " M forge/workspace.mjs",
+      " M src/components/ForgeWorkspace.tsx",
+      " M src/components/forge/ForgeProvidersView.tsx",
+      " M src/lib/forgeClient.ts",
+      " M src/styles/forgeMatrixFoundry.css",
+      " M tests/forgeNonstopQueueAndSelfHeal.test.ts",
+      " M tests/jarvisForgeModelRouterVoiceAndKnowledge.test.ts"
     ],
-    "worktreeFingerprint": "e23addfc0cc1d8af1429196e8a3ce40f2c286158a9ddd6649de0ef8713fbf231"
+    "worktreeFingerprint": "8443ff0020dd1389ec8e35085b459826cbebfc05067943a46717395f391345cd"
   },
   "repository": {
     "status": "OK",
@@ -623,6 +635,16 @@
   ],
   "recentCommits": [
     {
+      "hash": "e9ce2e6",
+      "date": "2026-12-22T02:53:11+01:00",
+      "subject": "fix(forge): napraw budżet iteracji kolejki 24/7 i benchmark Modal-First"
+    },
+    {
+      "hash": "efdff42",
+      "date": "2026-12-22T02:33:52+01:00",
+      "subject": "feat(electron): automatyczny cichy start lokalnego demona Forge :3220 po starcie aplikacji"
+    },
+    {
       "hash": "d902752",
       "date": "2026-12-22T02:30:40+01:00",
       "subject": "feat(forge): samonaprawiająca się pula free, kolejka 120 zadań 24/7 i wyłącznik 1-klik"
@@ -661,16 +683,6 @@
       "hash": "77713d6",
       "date": "2026-12-21T23:22:06+01:00",
       "subject": "fix(colab): wyłącz HF Xet CAS (429) we wszystkich ścieżkach startu i zsynchronizuj asercję Live Intelligence"
-    },
-    {
-      "hash": "42d5dfd",
-      "date": "2026-12-21T22:43:59+01:00",
-      "subject": "chore(memory): sync CURRENT_STATE @ bb6498b"
-    },
-    {
-      "hash": "bb6498b",
-      "date": "2026-12-21T22:35:10+01:00",
-      "subject": "feat(free,incognito): 1-click uncensored free mode, free model picker & zero-memory incognito"
     }
   ],
   "checks": {
@@ -684,7 +696,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 4c0d75e, HEAD to d902752 — kod się różni",
+      "reason": "raport z commita 4c0d75e, HEAD to e9ce2e6 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -697,7 +709,7 @@
         "problems": "✖ 4 problems (1 error, 3 warnings)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to d902752 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -711,7 +723,7 @@
         "tests": "Tests  1 failed | 4594 passed (4595)"
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to d902752 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -724,7 +736,7 @@
         "built": null
       },
       "status": "STALE",
-      "reason": "raport z commita d9ef13c, HEAD to d902752 — kod się różni",
+      "reason": "raport z commita d9ef13c, HEAD to e9ce2e6 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -1080,5 +1092,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "b6a183f1c3d0301fd657f9af0a8167946dac4572cbff2a530c674b5e19faa70a"
+  "integrity": "b6cf11f008591664c4c1c2aa1246a59e0f56faa06edad6b5feafabaf3e204922"
 }

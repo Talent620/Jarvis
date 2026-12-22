@@ -1782,3 +1782,92 @@ dialog.smw-confirm-dialog {
   color: #fcd34d;
   font-weight: 700;
 }
+
+/* --- Forge 10.5: Czytelność kolejki 24/7, Ollama Custom i szybka nawigacja --- */
+.fmf-nonstop-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(50, 217, 137, 0.25);
+}
+
+.fmf-nonstop-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981 0%, #32d989 100%);
+  transition: width 0.25s ease;
+}
+
+.fmf-nonstop-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.fmf-nonstop-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #0b1411;
+  border: 1px solid #25372d;
+  color: #edf4ef;
+}
+
+.fmf-ollama-panel {
+  border-color: rgba(50, 217, 137, 0.32);
+}
+
+.fmf-ollama-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fmf-ollama-input {
+  flex: 1 1 240px;
+  min-width: 190px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #25372d;
+  background: #050a09;
+  color: #edf4ef;
+  font-size: 13px;
+}
+
+.fmf-quick-jump-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #0b1411;
+  border: 1px solid #25372d;
+}
+
+.fmf-btn.is-active-autonomy {
+  border-color: #32d989;
+  background: #0a2e1f;
+  color: #d1fae5;
+}
+
+/* Czytelne kontrolki <select> w obu motywach (Matrix oraz Obsidian) */
+.forge-panel select {
+  background: #0b1411;
+  color: #edf4ef;
+  border: 1px solid #25372d;
+  color-scheme: dark;
+}
+
+.forge-panel select option {
+  background: #0b1411;
+  color: #edf4ef;
+}

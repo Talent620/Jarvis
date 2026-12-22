@@ -10,13 +10,14 @@
  * - Klucze API przekazane z UI Jarvisa w `POST /api/runs` żyją wyłącznie w pamięci RAM na czas runu
  *   i NIGDY nie są zapisywane w logach, checkpointach ani pamięci doświadczeń.
  */
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { atomicWriteFile, redactDeep, safeEqual } from "./security.mjs";
+import { atomicWriteFile, redactDeep, safeEqual, sanitizeChildEnv } from "./security.mjs";
 import { buildRepoMap, scanRepository } from "./repo-intel.mjs";
 import { createExperienceMemory } from "./memory.mjs";
 import { createProviderPool } from "./providers.mjs";
@@ -156,6 +157,7 @@ function loadDefaultJarvisEnvKeys() {
     if (parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY) out.gemini = parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY;
     if (parsed.GROQ_API_KEY) out.groq = parsed.GROQ_API_KEY;
     if (parsed.OPENROUTER_API_KEY) out.openrouter = parsed.OPENROUTER_API_KEY;
+    if (parsed.SILICONFLOW_API_KEY) out.siliconflow = parsed.SILICONFLOW_API_KEY;
     if (parsed.ANTHROPIC_API_KEY) out.anthropic = parsed.ANTHROPIC_API_KEY;
   } catch { /* ignore unreadable dotenv */ }
   return out;
@@ -187,6 +189,38 @@ export function createForgeServer({
     runtimeKeys: serverRuntimeKeys,
     memory: createExperienceMemory(rootDefault),
   });
+  const ollamaConfigPath = path.join(rootDefault, ".jarvis-forge", "ollama-custom.json");
+  let ollamaPullState = { status: "idle", model: null, message: "", startedAt: null, finishedAt: null };
+  const loadPersistedOllamaConfig = () => {
+    try {
+      if (!fs.existsSync(ollamaConfigPath)) return;
+      const saved = JSON.parse(fs.readFileSync(ollamaConfigPath, "utf8"));
+      if (saved && typeof saved === "object" && typeof pool.updateOllamaConfig === "function") {
+        pool.updateOllamaConfig(saved);
+      }
+    } catch { /* ignore invalid file */ }
+  };
+  const persistOllamaConfig = () => {
+    try {
+      if (typeof pool.getOllamaConfig !== "function") return;
+      const cfg = pool.getOllamaConfig();
+      atomicWriteFile(
+        ollamaConfigPath,
+        JSON.stringify({ endpoint: cfg.endpoint, customModels: cfg.customModels, roleModels: cfg.roleModels }, null, 2) + "\n",
+        { mode: 0o600 },
+      );
+    } catch { /* ignore */ }
+  };
+  loadPersistedOllamaConfig();
+  const buildOllamaStatusPayload = async (forceProbe = false) => {
+    if (forceProbe && typeof pool.probeOllama === "function") {
+      await pool.probeOllama(true).catch(() => {});
+    }
+    const cfg = typeof pool.getOllamaConfig === "function"
+      ? pool.getOllamaConfig()
+      : { endpoint: "http://127.0.0.1:11434", online: false, installedModels: [], customModels: [], roleModels: { architect: "qwen3:8b", developer: "qwen2.5-coder:7b", debugger: "qwen2.5-coder:7b", reviewer: "qwen3:8b" } };
+    return { ok: true, ...cfg, pullState: { ...ollamaPullState } };
+  };
   const activeRuns = new Map(); // runId -> { controller, pauseRequested, repoRoot }
   const sseClients = new Set(); // { res, runId, keepAlive }
   const freeMeshRunner = async ({ goal, worktreePath, timeoutMs = 210_000, task = null, onEvent = null }) => {
@@ -475,6 +509,139 @@ export function createForgeServer({
         return;
       }
 
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/reset-skipped") {
+        sendJson(req, res, 200, nonstopQueue.resetSkippedTasks());
+        return;
+      }
+
+      // --- WŁASNE MODELE OLLAMA (LOKALNE / LAN · 0,00 PLN) ---
+      if (req.method === "GET" && pathname === "/api/ollama/models") {
+        const forceProbe = urlObj.searchParams.get("probe") !== "0";
+        sendJson(req, res, 200, await buildOllamaStatusPayload(forceProbe));
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/ollama/config") {
+        const body = await readJsonBody(req);
+        if (typeof pool.updateOllamaConfig !== "function") {
+          sendJson(req, res, 400, { ok: false, error: "Aktywna pula providerów nie obsługuje dynamicznej konfiguracji Ollama." });
+          return;
+        }
+        const upd = pool.updateOllamaConfig({
+          endpoint: body.endpoint,
+          customModels: Array.isArray(body.customModels) ? body.customModels : undefined,
+          addModel: body.addModel ? String(body.addModel) : undefined,
+          removeModel: body.removeModel ? String(body.removeModel) : undefined,
+          activeModel: body.activeModel ? String(body.activeModel) : undefined,
+          roleModels: body.roleModels && typeof body.roleModels === "object" ? body.roleModels : undefined,
+        });
+        if (!upd.ok) {
+          sendJson(req, res, 400, upd);
+          return;
+        }
+        persistOllamaConfig();
+        sendJson(req, res, 200, await buildOllamaStatusPayload(body.endpoint !== undefined));
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/ollama/pull") {
+        const body = await readJsonBody(req);
+        const model = String(body.model || "").trim();
+        if (!/^[A-Za-z0-9._:/-]{2,120}$/.test(model)) {
+          sendJson(req, res, 400, { ok: false, error: "Nieprawidłowa nazwa modelu Ollama (np. qwen2.5-coder:7b)." });
+          return;
+        }
+        if (ollamaPullState.status === "pulling") {
+          sendJson(req, res, 409, { ok: false, error: `Trwa już pobieranie modelu ${ollamaPullState.model}.`, pullState: ollamaPullState });
+          return;
+        }
+        const cfg = typeof pool.getOllamaConfig === "function" ? pool.getOllamaConfig() : { endpoint: "http://127.0.0.1:11434" };
+        const endpoint = String(cfg.endpoint || "http://127.0.0.1:11434").replace(/\/+$/, "");
+        ollamaPullState = {
+          status: "pulling",
+          model,
+          message: `Pobieranie modelu ${model} z ${endpoint}…`,
+          startedAt: new Date().toISOString(),
+          finishedAt: null,
+        };
+        if (typeof pool.updateOllamaConfig === "function") {
+          pool.updateOllamaConfig({ addModel: model });
+          persistOllamaConfig();
+        }
+        void (async () => {
+          try {
+            const resp = await fetch(`${endpoint}/api/pull`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: model, stream: false }),
+              signal: AbortSignal.timeout(15 * 60_000),
+            });
+            if (!resp.ok) {
+              const txt = await resp.text().catch(() => "");
+              throw new Error(`HTTP ${resp.status}: ${txt.slice(0, 180)}`);
+            }
+            ollamaPullState = {
+              ...ollamaPullState,
+              status: "done",
+              message: `Model ${model} został pobrany i dodany do puli Ollama.`,
+              finishedAt: new Date().toISOString(),
+            };
+            if (typeof pool.probeOllama === "function") await pool.probeOllama(true).catch(() => {});
+          } catch (httpErr) {
+            const isLocal = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(endpoint);
+            if (!isLocal) {
+              ollamaPullState = {
+                ...ollamaPullState,
+                status: "error",
+                message: `Nie udało się pobrać ${model}: ${httpErr instanceof Error ? httpErr.message : String(httpErr)}`,
+                finishedAt: new Date().toISOString(),
+              };
+              return;
+            }
+            await new Promise((resolve) => {
+              const child = spawn("ollama", ["pull", model], {
+                shell: false,
+                env: sanitizeChildEnv(process.env),
+                stdio: ["ignore", "pipe", "pipe"],
+                windowsHide: true,
+              });
+              let errBuf = "";
+              child.stderr?.on("data", (c) => { errBuf = (errBuf + c.toString("utf8")).slice(-400); });
+              child.on("error", (spawnErr) => {
+                ollamaPullState = {
+                  ...ollamaPullState,
+                  status: "error",
+                  message: `Błąd uruchamiania ollama pull: ${spawnErr.message}`,
+                  finishedAt: new Date().toISOString(),
+                };
+                resolve();
+              });
+              child.on("close", async (code) => {
+                if (code === 0) {
+                  ollamaPullState = {
+                    ...ollamaPullState,
+                    status: "done",
+                    message: `Model ${model} został pobrany lokalnie.`,
+                    finishedAt: new Date().toISOString(),
+                  };
+                  if (typeof pool.probeOllama === "function") await pool.probeOllama(true).catch(() => {});
+                } else {
+                  ollamaPullState = {
+                    ...ollamaPullState,
+                    status: "error",
+                    message: `ollama pull zakończyło się błędem (${code}): ${errBuf.trim() || httpErr.message}`,
+                    finishedAt: new Date().toISOString(),
+                  };
+                }
+                resolve();
+              });
+            });
+          }
+        })();
+        sendJson(req, res, 202, { ok: true, pullState: ollamaPullState, state: await buildOllamaStatusPayload(false) });
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/api/models/catalog") {
         sendJson(req, res, 200, { ok: true, catalog: FORGE_MODEL_CATALOG });
         return;
@@ -725,6 +892,9 @@ export function createForgeServer({
         let resolvedResult = null;
         let settled = false;
 
+        const effectiveApprovals = body.fullAutonomy === true && initiatedBy === "user"
+          ? { destructive: true, massChanges: true, externalCommands: true, ...(body.approvals || {}) }
+          : (body.approvals || {});
         const promise = executeAutopilotMission({
           goal,
           repoRoot: targetRepo,
@@ -733,7 +903,7 @@ export function createForgeServer({
           promoBudget: policyCheck.promoBudget,
           overrideKeys: body.providerKeys || {},
           allowCompetitive: body.allowCompetitive === true,
-          approvals: body.approvals || {},
+          approvals: effectiveApprovals,
           initiatedBy,
           userApprovedPaid: body.userApprovedPaid === true,
           maxDurationMs: body.maxDurationMs ? Number(body.maxDurationMs) : null,
