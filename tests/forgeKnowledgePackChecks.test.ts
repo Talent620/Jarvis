@@ -28,6 +28,8 @@ describe("Inżynierska baza wiedzy offline (0 tokenów)", () => {
     expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("df -h");
     expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("free -m");
     expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("top");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("zram-config");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("8 GB RAM");
   });
 
   it("zawiera podział na domeny wiedzy (architekt, developer, debugger, reviewer, cli)", () => {
@@ -56,11 +58,11 @@ describe("Inżynierska baza wiedzy offline (0 tokenów)", () => {
     expect(reviewerBlock).not.toEqual(cliBlock);
   });
 
-  it("zawiera spójny opis skrótów klawiszowych JARVIS (Ctrl+K, Ctrl+Shift+P, Ctrl+Shift+L)", () => {
+  it("zawiera spójny opis skrótów klawiszowych JARVIS (Ctrl+Shift+F, Ctrl+Shift+D, Ctrl+Shift+R)", () => {
     expect(typeof JARVIS_SHORTCUTS_PLAYBOOK).toBe("string");
-    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+K");
-    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+P");
-    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+L");
+    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+F");
+    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+D");
+    expect(JARVIS_SHORTCUTS_PLAYBOOK).toContain("Ctrl+Shift+R");
   });
 
   it("zawiera konkretne przykłady bezpiecznych zamienników dla ES2019 (lookbehind, replaceAll, at)", () => {
@@ -70,5 +72,27 @@ describe("Inżynierska baza wiedzy offline (0 tokenów)", () => {
     expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain(".at()");
     expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain("grupy przechwytującej");
     expect(ES2019_COMPATIBILITY_PLAYBOOK).toContain("flagą globalną");
+  });
+
+  it("zawiera wskazówki optymalizacji dla systemów na USB i 8 GB RAM (zram-config, noatime, Baloo)", () => {
+    expect(typeof SYSTEM_DIAGNOSTICS_PLAYBOOK).toBe("string");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("zram-config");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("noatime");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("Baloo");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("8 GB RAM");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("USB");
+  });
+
+  it("zawiera spójne wskazówki dla profilu USB + 8 GB RAM (swap kompresja, wyłączone indeksowanie, noatime)", () => {
+    expect(typeof SYSTEM_DIAGNOSTICS_PLAYBOOK).toBe("string");
+    // Sprawdź kluczowe elementy profilu USB + 8GB RAM
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("zram-config");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("noatime");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("Baloo");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("8 GB RAM");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("USB");
+    // Sprawdź spójność: kompresja swap w RAM + wyłączone indeksowanie + noatime
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("kompresji pamięci swap w RAM");
+    expect(SYSTEM_DIAGNOSTICS_PLAYBOOK).toContain("wyłącz timeline i indeksowanie");
   });
 });

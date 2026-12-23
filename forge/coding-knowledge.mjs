@@ -46,9 +46,10 @@ export const CLI_HARNESS_SWE_PLAYBOOK = [
 export const SYSTEM_DIAGNOSTICS_PLAYBOOK = [
   "Szybka diagnostyka systemowa (Linux/Ubuntu):",
   "- Dysk: 'df -h' pokaże użycie partycji, 'du -sh *' zidentyfikuje największe katalogi.",
-  "- Procesy: 'top' lub 'htop' permitlovi monitorować użycie CPU i pamięci przez procesy w czasie rzeczywistym.",
+  "- Procesy: 'top' lub 'htop' pozwalają monitorować użycie CPU i pamięci przez procesy w czasie rzeczywistym.",
   "- RAM: 'free -m' wyświetli zużycie pamięci RAM i swap w megabajtach.",
   "- Sieć: 'ip a' pokaże interfejsy sieciowe, 'ss -tulpn' wyświetli otwarte porty.",
+  "- Optymalizacja dla systemów na USB i 8 GB RAM: zainstaluj zram-config do kompresji pamięci swap w RAM, wyłącz timeline i indeksowanie w Baloo, użyj zleceń 'noatime' w /etc/fstab dla partycji systemowej.",
 ].join("\n");
 
 export const ES2019_COMPATIBILITY_PLAYBOOK = [
