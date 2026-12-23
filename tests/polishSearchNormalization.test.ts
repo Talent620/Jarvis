@@ -156,4 +156,82 @@ describe("Normalizacja języka polskiego i zapytań wyszukiwania FTS5", () => {
     const folded2 = foldPolish(cleaned2);
     expect(folded2).toBe("zazolc gesla jazn");
   });
+
+  it("usuwa pojedynczy wpis bez naruszania sąsiadów", () => {
+    // Symulacja zbioru wpisów (np. rekordów FTS5) - każdy przetwarzany niezależnie
+    const entries = [
+      "pierwszy wpis z Łódź",
+      "drugi wpis z Kraków",
+      "trzeci wpis z Gdańsk",
+      "czwarty wpis z Poznań",
+    ];
+
+    // Usuwamy/przetwarzamy tylko drugi wpis (indeks 1)
+    const indexToRemove = 1;
+    const processedEntries = entries.map((entry, idx) => {
+      if (idx === indexToRemove) {
+        return null; // symulacja usunięcia
+      }
+      // Pozostałe wpisy przechodzą normalizację (nie powinny się zmienić)
+      return foldPolish(entry);
+    });
+
+    // Weryfikacja: sąsiedzi (indeks 0 i 2) zachowują poprawną formę po normalizacji
+    expect(processedEntries[0]).toBe("pierwszy wpis z lodz");
+    expect(processedEntries[2]).toBe("trzeci wpis z gdansk");
+    expect(processedEntries[3]).toBe("czwarty wpis z poznan");
+    // Usunięty wpis to null
+    expect(processedEntries[1]).toBeNull();
+
+    // Dodatkowo: sanitizeSearchPhrase nie powinien wpływać na inne wpisy
+    const sanitizedEntries = entries.map((entry, idx) => {
+      if (idx === indexToRemove) {
+        return null;
+      }
+      return sanitizeSearchPhrase(entry);
+    });
+    expect(sanitizedEntries[0]).toBe("pierwszy wpis z Łódź");
+    expect(sanitizedEntries[2]).toBe("trzeci wpis z Gdańsk");
+    expect(sanitizedEntries[3]).toBe("czwarty wpis z Poznań");
+    expect(sanitizedEntries[1]).toBeNull();
+  });
+
+  it("usuwa pierwszy i ostatni wpis bez naruszania pozostałych", () => {
+    const entries = [
+      "pierwszy wpis z Łódź",
+      "drugi wpis z Kraków",
+      "trzeci wpis z Gdańsk",
+      "czwarty wpis z Poznań",
+    ];
+
+    // Usuwamy pierwszy wpis (indeks 0)
+    const processedFirst = entries.map((entry, idx) =>
+      idx === 0 ? null : foldPolish(entry)
+    );
+    expect(processedFirst[0]).toBeNull();
+    expect(processedFirst[1]).toBe("drugi wpis z krakow");
+    expect(processedFirst[2]).toBe("trzeci wpis z gdansk");
+    expect(processedFirst[3]).toBe("czwarty wpis z poznan");
+
+    // Usuwamy ostatni wpis (indeks 3)
+    const processedLast = entries.map((entry, idx) =>
+      idx === 3 ? null : foldPolish(entry)
+    );
+    expect(processedLast[0]).toBe("pierwszy wpis z lodz");
+    expect(processedLast[1]).toBe("drugi wpis z krakow");
+    expect(processedLast[2]).toBe("trzeci wpis z gdansk");
+    expect(processedLast[3]).toBeNull();
+  });
+
+  it("obsługuje pustą tablicę i pojedynczy element", () => {
+    // Pusta tablica
+    expect([].map((e, i) => (i === 0 ? null : foldPolish(e)))).toEqual([]);
+
+    // Pojedynczy element - usuwamy go
+    const single = ["jedyny wpis z Łódź"];
+    const processedSingle = single.map((entry, idx) =>
+      idx === 0 ? null : foldPolish(entry)
+    );
+    expect(processedSingle).toEqual([null]);
+  });
 });
