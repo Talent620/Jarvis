@@ -83,6 +83,46 @@ describe("Odporność parserów i walidatora Worktree w Forge", () => {
     expect(typeof validateWorktreeSafety).toBe("function");
   });
 
+  it("prioritizes small models on 8GB RAM CPU (avoids 32B/70B)", () => {
+    // Test that pickBestLocalOllamaModel correctly prioritizes smaller models on 8GB RAM CPU
+    const models = [
+      "llama3:70b",
+      "qwen2.5-coder:32b",
+      "qwen2.5-coder:14b",
+      "qwen2.5-coder:7b",
+      "qwen2.5-coder:3b",
+      "deepseek-coder:6.7b",
+      "phi3:3.8b",
+    ];
+    const hardware = { totalRamGb: 8, freeRamGb: 4, cpuCores: 4, gpu: false };
+    
+    const best = pickBestLocalOllamaModel(models, "developer", hardware);
+    
+    // Should NOT pick 70B or 32B models on 8GB RAM
+    expect(best).not.toBe("llama3:70b");
+    expect(best).not.toBe("qwen2.5-coder:32b");
+    
+    // Should pick a model <= 14B (preferably 7B or 3B for coder role)
+    expect(["qwen2.5-coder:7b", "qwen2.5-coder:3b", "deepseek-coder:6.7b", "phi3:3.8b", "qwen2.5-coder:14b"]).toContain(best);
+    
+    // With GPU, larger models could be considered (but we test CPU here)
+    const bestWithGpu = pickBestLocalOllamaModel(models, "developer", { ...hardware, gpu: true });
+    // On GPU, it might pick larger models, but still should prefer coder models
+    expect(bestWithGpu).toBeTruthy();
+  });
+
+  it("falls back to smallest available large model when only 32B/70B are available on 8GB CPU", () => {
+    // Edge case: only large models available — should pick the smallest (32B) rather than returning null
+    const onlyLargeModels = ["llama3:70b", "qwen2.5-coder:32b"];
+    const hardware = { totalRamGb: 8, freeRamGb: 4, cpuCores: 4, gpu: false };
+    
+    const best = pickBestLocalOllamaModel(onlyLargeModels, "developer", hardware);
+    
+    // Should pick 32B as the lesser evil (smallest available)
+    expect(best).toBe("qwen2.5-coder:32b");
+    expect(best).not.toBe("llama3:70b");
+  });
+
   it("parsuje wiele bloków tool_call z końcowymi przecinkami wewnątrz JSON", () => {
     const text = [
       "<tool_call>",
