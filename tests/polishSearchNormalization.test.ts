@@ -117,6 +117,29 @@ describe("Normalizacja języka polskiego i zapytań wyszukiwania FTS5", () => {
     expect(sanitizeSearchPhrase("((test))")).toBe("test");
   });
 
+  it("normalizuje myślniki i podkreślniki jako separatory tokenów dla nazw plików i zmiennych", () => {
+    // Test dla nazw plików z myślnikami i podkreślnikami
+    expect(sanitizeSearchPhrase("forge-server.mjs")).toBe("forge-server.mjs");
+    expect(sanitizeSearchPhrase("local_tool")).toBe("local_tool");
+    expect(sanitizeSearchPhrase("forge-server")).toBe("forge-server");
+    expect(sanitizeSearchPhrase("local-tool")).toBe("local-tool");
+
+    // Po złożeniu polskich znaków myślnik i podkreślnik pozostają
+    expect(foldPolish("forge-server.mjs")).toBe("forge-server.mjs");
+    expect(foldPolish("local_tool")).toBe("local_tool");
+
+    // Pełny pipeline: myślnik i podkreślnik nie są znakami specjalnymi FTS5
+    const raw1 = '  "forge-server.mjs"  ';
+    const cleaned1 = sanitizeSearchPhrase(raw1);
+    const folded1 = foldPolish(cleaned1);
+    expect(folded1).toBe("forge-server.mjs");
+
+    const raw2 = '  local_tool  ';
+    const cleaned2 = sanitizeSearchPhrase(raw2);
+    const folded2 = foldPolish(cleaned2);
+    expect(folded2).toBe("local_tool");
+  });
+
   it("traktuje operatory FTS5 AND/OR/NOT/NEAR jako część zapytania (nie są znakami specjalnymi)", () => {
     // Operatory FTS5 nie są znakami specjalnymi - pozostają w zapytaniu
     expect(sanitizeSearchPhrase("test AND query")).toBe("test AND query");
