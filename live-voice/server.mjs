@@ -17,7 +17,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WebSocketServer } from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 import { createAsrEngine } from "./asr.mjs";
 import { DEFAULT_PROFILES_PATH, loadVoiceProfiles, probeHardwareMetrics, redactSecrets, REPO_ROOT } from "./config.mjs";
 import { buildVoiceTurnPrompt, cleanForSpokenPolish, getVoicePersonaSystemPrompt, streamVoiceLlm } from "./llm.mjs";
@@ -678,7 +678,19 @@ export function createLiveVoiceServer(opts = {}) {
   );
   const asrEngine = createAsrEngine(profilesConfig.asr, { customTranscribe: opts.customTranscribe });
   const ttsEngine = createTtsEngine(profilesConfig.tts, { customSynthesize: opts.customSynthesize });
-  const toolBridge = createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl: opts.forgeUrl || "http://127.0.0.1:3220" });
+  let kingMemoryVault = null;
+  try {
+    const { createKingMemoryVault } = requireFromHere("../electron/king-memory-vault.cjs");
+    kingMemoryVault = createKingMemoryVault();
+  } catch {
+    kingMemoryVault = null;
+  }
+  const toolBridge = createVoiceToolBridge({
+    repoRoot,
+    memoryStore,
+    forgeUrl: opts.forgeUrl || "http://127.0.0.1:3220",
+    kingMemoryVault,
+  });
   const dualCortex = createDualCortexEngine({
     repoRoot,
     toolBridge,
@@ -837,8 +849,66 @@ export function createLiveVoiceServer(opts = {}) {
         ok: true,
         token,
         wsPath: "/ws/live",
+        geminiRelayPath: "/ws/gemini-live",
         version: VERSION,
       });
+    }
+
+    if (req.method === "GET" && pathname === "/api/gemini-live/models") {
+      if (!isTrustedSessionRequest(req)) {
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny (X-Live-Client + loopback)." });
+      }
+      const gKey = String(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "")
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter((s) => s && !s.startsWith("__jarvis_main_vault__:"))[0] || "";
+      if (!gKey) {
+        return replyJson(req, res, 404, { ok: false, error: "Brak skonfigurowanego klucza GEMINI_API_KEY w sejfie lokalnym." });
+      }
+      try {
+        const up = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
+          headers: { "x-goog-api-key": gKey },
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = await up.json().catch(() => ({}));
+        return replyJson(req, res, up.status, data);
+      } catch (err) {
+        return replyJson(req, res, 502, { ok: false, error: redactSecrets(err instanceof Error ? err.message : String(err)) });
+      }
+    }
+
+    if (pathname === "/api/custom-tools" && req.method === "GET") {
+      if (!isTrustedSessionRequest(req)) {
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny." });
+      }
+      return replyJson(req, res, 200, { ok: true, tools: toolBridge.customToolsStore.list() });
+    }
+
+    if (pathname === "/api/custom-tools" && req.method === "POST") {
+      if (!isTrustedSessionRequest(req)) {
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny." });
+      }
+      const body = await readJsonBody(req);
+      const saved = await toolBridge.customToolsStore.upsert(body || {});
+      return replyJson(req, res, saved.ok ? 200 : 400, saved);
+    }
+
+    if (pathname === "/api/custom-tools/run" && req.method === "POST") {
+      if (!isTrustedSessionRequest(req)) {
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny." });
+      }
+      const body = await readJsonBody(req);
+      const runRes = await toolBridge.customToolsStore.run(body?.toolName || body?.id || "", body?.input || {});
+      return replyJson(req, res, runRes.ok ? 200 : 400, runRes);
+    }
+
+    if (pathname.startsWith("/api/custom-tools/") && req.method === "DELETE") {
+      if (!isTrustedSessionRequest(req)) {
+        return replyJson(req, res, 403, { ok: false, error: "Wymagany zaufany klient lokalny." });
+      }
+      const targetId = decodeURIComponent(pathname.slice("/api/custom-tools/".length));
+      const delRes = toolBridge.customToolsStore.remove(targetId);
+      return replyJson(req, res, delRes.ok ? 200 : 404, delRes);
     }
 
     if (req.method === "GET" && pathname === "/api/lan-pair") {
@@ -1716,9 +1786,61 @@ export function createLiveVoiceServer(opts = {}) {
     }
   });
 
-  // === Full-Duplex WebSocket Server (/ws/live) ===
+  // === Full-Duplex WebSocket Server (/ws/live) + Zero-Leak Gemini Live Relay (/ws/gemini-live) ===
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  const geminiRelayWss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
   let warmupAbort = null;
+
+  geminiRelayWss.on("connection", (clientWs) => {
+    const gKey = String(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "")
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith("__jarvis_main_vault__:"))[0] || "";
+    if (!gKey) {
+      try { clientWs.close(1011, "Brak klucza Gemini w sejfie lokalnym."); } catch { /* ignore */ }
+      return;
+    }
+    const upstreamUrl =
+      "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+    const upstream = new WebSocket(upstreamUrl, {
+      headers: { "x-goog-api-key": gKey },
+    });
+    const pendingMsgs = [];
+    let upstreamOpen = false;
+    const closeBoth = (code = 1000, reason = "") => {
+      try { if (upstream.readyState === WebSocket.OPEN || upstream.readyState === WebSocket.CONNECTING) upstream.close(); } catch { /* ignore */ }
+      try { if (clientWs.readyState === WebSocket.OPEN || clientWs.readyState === WebSocket.CONNECTING) clientWs.close(code, reason); } catch { /* ignore */ }
+    };
+    upstream.on("open", () => {
+      upstreamOpen = true;
+      while (pendingMsgs.length > 0 && upstream.readyState === WebSocket.OPEN) {
+        const item = pendingMsgs.shift();
+        upstream.send(item.data, { binary: item.isBinary });
+      }
+    });
+    upstream.on("message", (data, isBinary) => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(data, { binary: isBinary });
+      }
+    });
+    upstream.on("close", (code, reason) => {
+      const safeCode = code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015 ? code : 1000;
+      const safeReason = redactSecrets(Buffer.isBuffer(reason) ? reason.toString("utf8") : String(reason || "")).slice(0, 120);
+      closeBoth(safeCode, safeReason);
+    });
+    upstream.on("error", () => {
+      closeBoth(1011, "Gemini Live upstream error");
+    });
+    clientWs.on("message", (data, isBinary) => {
+      if (upstreamOpen && upstream.readyState === WebSocket.OPEN) {
+        upstream.send(data, { binary: isBinary });
+      } else if (pendingMsgs.length < 32) {
+        pendingMsgs.push({ data, isBinary });
+      }
+    });
+    clientWs.on("close", () => closeBoth(1000, ""));
+    clientWs.on("error", () => closeBoth(1011, "client error"));
+  });
 
   const broadcastCortexState = (statePayload) => {
     const payload = JSON.stringify({ type: "cortex_state", state: statePayload || dualCortex.getSnapshot() });
@@ -1744,6 +1866,25 @@ export function createLiveVoiceServer(opts = {}) {
   server.on("upgrade", (req, socket, head) => {
     const urlObj = new URL(req.url || "/", `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port || 3230}`);
     const remoteAddr = getRemoteAddr(req);
+
+    // Zero-Leak przekaźnik Gemini Live (/ws/gemini-live): WYŁĄCZNIE loopback + ważny token sesji.
+    if (urlObj.pathname === "/ws/gemini-live") {
+      const relayOk =
+        isLoopbackAddress(remoteAddr) &&
+        isAllowedHostHeader(req.headers.host, false) &&
+        isLocalOrigin(req.headers.origin, false);
+      const tok = extractReqToken(req, urlObj);
+      if (!relayOk || !isValidTokenOrTicket(tok, { consumeTicket: true })) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      geminiRelayWss.handleUpgrade(req, socket, head, (ws) => {
+        geminiRelayWss.emit("connection", ws, req, urlObj);
+      });
+      return;
+    }
+
     const transportAllowed =
       urlObj.pathname === "/ws/live" &&
       isAllowedRemoteIp(remoteAddr) &&
@@ -2904,6 +3045,10 @@ export function createLiveVoiceServer(opts = {}) {
     for (const client of wss.clients) {
       try { client.close(1001, "Server shutting down"); } catch { /* ignore */ }
     }
+    for (const client of geminiRelayWss.clients) {
+      try { client.close(1001, "Server shutting down"); } catch { /* ignore */ }
+    }
+    await new Promise((resolve) => geminiRelayWss.close(() => resolve()));
     await new Promise((resolve) => wss.close(() => resolve()));
     await new Promise((resolve) => server.close(() => resolve()));
     try {

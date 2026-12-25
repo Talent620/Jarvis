@@ -2,7 +2,64 @@
 const http = require("node:http");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+
+function buildEnrichedPath(currentPath = process.env.PATH || "") {
+  const home = os.homedir();
+  const extra = [
+    path.join(home, ".npm-global", "bin"),
+    path.join(home, ".local", "bin"),
+    path.join(home, ".local", "ollama", "bin"),
+  ];
+  const parts = String(currentPath || "").split(path.delimiter).filter(Boolean);
+  for (const dir of extra) {
+    if (!parts.includes(dir)) parts.unshift(dir);
+  }
+  return parts.join(path.delimiter);
+}
+
+function loadOwnerDotEnvForForge() {
+  const envOut = {};
+  const allowed = new Set([
+    "NVIDIA_API_KEYS",
+    "NVIDIA_API_KEY",
+    "COHERE_API_KEY",
+    "GEMINI_API_KEYS",
+    "GEMINI_API_KEY",
+    "GROQ_API_KEY",
+    "OPENROUTER_API_KEY",
+    "CEREBRAS_API_KEY",
+    "MISTRAL_API_KEY",
+    "XAI_API_KEY",
+    "TOGETHER_API_KEY",
+    "GITHUB_MODELS_KEY",
+    "OLLAMA_URL",
+    "MAX_DAILY_BUDGET_USD",
+  ]);
+  const candidates = [
+    path.join(os.homedir(), ".gemini", ".env"),
+    path.join(os.homedir(), ".config", "jarvis", ".env"),
+  ];
+  for (const p of candidates) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      for (const line of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const tr = line.trim();
+        if (!tr || tr.startsWith("#")) continue;
+        const eq = tr.indexOf("=");
+        if (eq <= 0) continue;
+        const k = tr.slice(0, eq).trim().replace(/^export\s+/, "");
+        if (!allowed.has(k)) continue;
+        const v = tr.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+        if (v) envOut[k] = v;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return envOut;
+}
 
 function isLocalForge(raw, port = 3220) {
   try {
@@ -92,10 +149,14 @@ function createLocalForgeManager({ paths, execPath = process.execPath, port = 32
           windowsHide: true,
           cwd: paths.defaultRepo || process.cwd(),
           env: {
+            ...loadOwnerDotEnvForForge(),
             ...process.env,
+            PATH: buildEnrichedPath(process.env.PATH || ""),
             ELECTRON_RUN_AS_NODE: "1",
             FORGE_PORT: String(port),
             FORGE_RUNTIME_DIR: paths.runtime,
+            FORGE_COST_MODE: process.env.FORGE_COST_MODE || "FREE_LOCK",
+            MAX_DAILY_BUDGET_USD: "0",
           },
         });
       } catch (error) {

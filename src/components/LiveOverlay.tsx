@@ -1086,8 +1086,40 @@ export default function LiveOverlay({
                 startEngine("gemini");
                 return;
               }
-              // Oba modele Gemini Live WebSocket odrzucone (częste przy zmianie modeli WS lub kluczu bez dostępu WS) —
-              // zamiast zatrzymywać użytkownika na czerwonym błędzie, płynnie przechodzimy na niezawodny tryb `loop`!
+              // Oba modele Gemini Live WebSocket odrzucone — płynnie przełączamy na lokalny silnik
+              // `jarvis-live` (:3230, z Ollamą + NVIDIA + Gemini SSE + gemini CLI), a dopiero gdy niedostępny → `loop`!
+              if (liveServerAvailable || !isStandaloneMobileRuntime()) {
+                const probeUrl = (liveVoiceUrl || "http://127.0.0.1:3230").replace(/\/+$/, "");
+                void fetchTimeout(`${probeUrl}/api/health`, {}, 1200)
+                  .then((r) => {
+                    if (genRef.current !== myGen) return;
+                    if (r.ok) {
+                      setLiveServerAvailable(true);
+                      setEngine("jarvis-live");
+                      toast("🔄 Gemini Live WS niedostępny — przełączam płynnie na lokalny silnik Jarvis Live (:3230)!");
+                      startEngine("jarvis-live");
+                    } else if (hasUsableBrain()) {
+                      setEngine("loop");
+                      toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową (PL)!");
+                      startEngine("loop");
+                    } else {
+                      setState("error");
+                      setDetail(d || "Nie udało się połączyć z Gemini Live ani lokalnym serwerem głosowym.");
+                    }
+                  })
+                  .catch(() => {
+                    if (genRef.current !== myGen) return;
+                    if (hasUsableBrain()) {
+                      setEngine("loop");
+                      toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową (PL)!");
+                      startEngine("loop");
+                    } else {
+                      setState("error");
+                      setDetail(d || "Nie udało się połączyć z Gemini Live ani lokalnym serwerem głosowym.");
+                    }
+                  });
+                return;
+              }
               if (hasUsableBrain()) {
                 setEngine("loop");
                 toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową (Modal / Colab / Gemini PL)!");
@@ -1209,11 +1241,19 @@ export default function LiveOverlay({
         session.setMuted(mutedRef.current);
         session.start().catch(() => {
           if (genRef.current !== myGen) return;
-          if (!reachedLive.current && hasUsableBrain()) {
-            setEngine("loop");
-            toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową!");
-            startEngine("loop");
-            return;
+          if (!reachedLive.current) {
+            if (liveServerAvailable) {
+              setEngine("jarvis-live");
+              toast("🔄 Gemini Live WS niedostępny — przełączam na lokalny silnik Jarvis Live (:3230)!");
+              startEngine("jarvis-live");
+              return;
+            }
+            if (hasUsableBrain()) {
+              setEngine("loop");
+              toast("🔄 Gemini Live WS niedostępny — przełączono automatycznie na rozmowę głosową!");
+              startEngine("loop");
+              return;
+            }
           }
           setState("error");
         });
@@ -1420,6 +1460,10 @@ export default function LiveOverlay({
     };
 
     const probeAndRouteBridge = async (isReconnect = false) => {
+      const bridgeApi = isDesktop() ? desktop() : null;
+      if (bridgeApi && !isReconnect && typeof bridgeApi.ensureLocalLive === "function") {
+        await bridgeApi.ensureLocalLive("http://127.0.0.1:3230").catch(() => null);
+      }
       const bridgeRes = await resolveActiveHostBridge({ forceProbe: true }).catch(() => null);
       if (cancelled || !bridgeRes) return;
       if (bridgeRes.reachable && bridgeRes.baseUrl) {
@@ -1979,7 +2023,7 @@ export default function LiveOverlay({
           : "—";
   const colabBalanceText =
     colabSummary.balanceSource === "unknown" && colabSummary.remainingPoolCu == null
-      ? "UNKNOWN"
+      ? "Brak danych"
       : `${colabSummary.remainingPoolCu != null ? colabSummary.remainingPoolCu.toFixed(1) : "—"} CU (${
           colabSummary.balanceSource === "cli_real" ? "CLI" : colabSummary.balanceSource === "manual" ? "Ręczne" : "Estymacja"
         }${colabSummary.activeGpuHoursLeft != null ? ` · ~${colabSummary.activeGpuHoursLeft.toFixed(1)} h` : ""})`;
@@ -2151,6 +2195,16 @@ export default function LiveOverlay({
               title="Ustawienia Studia Live: głos Marek/Zofia, tempo, rytm pauz, barge-in, pamięć"
             >
               🎛 Studio
+            </button>
+            <button
+              type="button"
+              className="live-badge clickable"
+              onClick={onClose}
+              aria-label="Zamknij rozmowę na żywo"
+              title="Zakończ i zamknij rozmowę na żywo (Esc)"
+              style={{ borderColor: "rgba(248,113,113,0.45)", color: "#fecaca" }}
+            >
+              ✕ Zamknij
             </button>
           </div>
         </div>

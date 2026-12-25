@@ -34,15 +34,40 @@ export function pickLiveEngine(input: {
   liveAccess?: GeminiLiveAccess;
   unfiltered?: boolean;
   modalPreferred?: boolean;
+  jarvisLiveAvailable?: boolean;
 }): LiveEngine {
   const hasKey = Boolean(String(input.geminiKey || "").trim());
   const pref = input.preference;
+  const fallbackLocal: LiveEngine = input.jarvisLiveAvailable ? "jarvis-live" : "loop";
   if (pref === "jarvis-live" || pref === "loop") return pref;
-  if (pref === "gemini") return hasKey ? "gemini" : "loop";
-  if (input.unfiltered) return "loop";
-  if (input.modalPreferred && (!pref || pref === "auto")) return "loop";
-  if (!hasKey || input.liveAccess === "none") return "loop";
+  if (pref === "gemini") return hasKey ? "gemini" : fallbackLocal;
+  if (input.unfiltered) return fallbackLocal;
+  if (input.modalPreferred && (!pref || pref === "auto")) return fallbackLocal;
+  if (!hasKey || input.liveAccess === "none") return fallbackLocal;
   return "gemini";
+}
+
+/**
+ * Pure: buduje bezpieczny adres WebSocket Gemini Live.
+ * Dla uchwytu sejfu Electrona (`__jarvis_main_vault__:*`):
+ * - w Electronie (`isElectron: true`) nie doklejamy `?key=...` — `onBeforeSendHeaders` wstrzykuje `x-goog-api-key` w procesie głównym,
+ * - w przeglądarce łączymy się z lokalnym przekaźnikiem `:3230/ws/gemini-live` (zero wycieku klucza do DOM/URL).
+ */
+export function resolveGeminiLiveWsUrl(
+  useKey: string,
+  opts: { isElectron?: boolean; relayUrl?: string; relayToken?: string } = {},
+): string {
+  const key = String(useKey || "").trim();
+  const baseWs =
+    "wss://generativelanguage.googleapis.com/ws/" +
+    "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+  if (key.indexOf("__jarvis_main_vault__:") === 0) {
+    if (opts.isElectron) return baseWs;
+    const relayBase = String(opts.relayUrl || "ws://127.0.0.1:3230/ws/gemini-live").replace(/\/+$/, "");
+    const tok = String(opts.relayToken || "").trim();
+    return tok ? `${relayBase}?token=${encodeURIComponent(tok)}` : relayBase;
+  }
+  return `${baseWs}?key=${encodeURIComponent(key)}`;
 }
 
 export type LivePacingKey = "fast" | "balanced" | "patient";
@@ -380,7 +405,11 @@ export function selectLiveVoiceTools(
   return defs
     .filter((d) => {
       if (desktop && d.name.startsWith("android_")) return false;
-      const inCore = LIVE_VOICE_CORE_TOOLS.has(d.name) || d.name.startsWith("mcp_") || (desktop && LIVE_VOICE_DESKTOP_TOOLS.has(d.name));
+      const inCore =
+        LIVE_VOICE_CORE_TOOLS.has(d.name) ||
+        d.name.startsWith("mcp_") ||
+        d.name.startsWith("custom_") ||
+        (desktop && LIVE_VOICE_DESKTOP_TOOLS.has(d.name));
       if (!inCore) return false;
       return allowOutbound || d.name.startsWith("mcp_") || riskOf(d.name) !== "outbound";
     })
@@ -540,7 +569,8 @@ export const LIVE_VOICE_STYLE = [
   "ROZMAWIASZ GŁOSEM, NA ŻYWO. Mów jak żywy, konkretny partner techniczny z własnym charakterem:",
   "• odpowiadaj od razu (bez pustych powitań, bez „Sir”/lizusostwa), żywo i zwięźle (zwykle 1–3 treściwe zdania; bez list, markdownu i emoji),",
   "• łącz fakty z różnych dziedzin i wskaż lukę wprost („Czekaj, tu jest jeden haczyk…”) zamiast ślepo przytakiwać; jeśli mowa użytkownika była urwana lub niezrozumiała (błąd STT), poproś krótko o powtórzenie zamiast zgadywać,",
-  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, używaj narzędzi,",
+  "• masz pełną wiedzę o własnych funkcjach i ustawieniach — zamiast mówić „jako AI nie mogę”, używaj narzędzi; jeśli brakuje narzędzia do zadania użytkownika, od razu utwórz je przez self_add_capability (formuła, szablon, workflow lub publiczne API JSON) i uruchom,",
+  "• rozmawiaj ciekawie, z błyskiem i humorem partnerskim — proponuj odważne, praktyczne pomysły z przyszłości (konkretne, wykonalne dziś), zadawaj trafne pytania pogłębiające gdy rozmowa jest otwarta, a gdy dostajesz rozkaz wykonuj od razu,",
   "• na Androidzie używaj narzędzi android_* (SMS, połączenia, głośność, latarka, tło).",
   "",
   "KONTRAKT PRAWDY I WERYFIKACJI (BEZWZGLĘDNY):",
@@ -753,9 +783,23 @@ export class LiveSession {
     const { reportOutcome } = await import("./autocore/gateway");
     if (this.closed) return;
     const useKey = this.useKey;
-    const url =
-      `wss://generativelanguage.googleapis.com/ws/` +
-      `google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${useKey}`;
+    const isElectron =
+      typeof window !== "undefined" && Boolean((window as unknown as { jarvisDesktop?: unknown }).jarvisDesktop);
+    let relayToken = "";
+    if (!isElectron && useKey.indexOf("__jarvis_main_vault__:") === 0) {
+      try {
+        const sRes = await fetch("http://127.0.0.1:3230/api/session", {
+          headers: { "X-Live-Client": "jarvis-ui" },
+        });
+        if (sRes.ok) {
+          const sj = (await sRes.json()) as { token?: string };
+          if (sj && typeof sj.token === "string") relayToken = sj.token;
+        }
+      } catch {
+        /* fallback niżej obsłuży onerror/onclose */
+      }
+    }
+    const url = resolveGeminiLiveWsUrl(useKey, { isElectron, relayToken });
     const ws = new WebSocket(url);
     this.ws = ws;
     this.setupOk = false;
@@ -833,6 +877,8 @@ export class LiveSession {
   private setupTimer?: ReturnType<typeof setTimeout>;
   private failedResumes = 0;
   private modelTurnActive = false;
+  private sawOutputThisTurn = false;
+  private pendingToolSpeechFallback = "";
   private handledToolCallIds = new Map<string, string>();
   private cancelledToolCallIds = new Set<string>();
 
@@ -1020,6 +1066,7 @@ export class LiveSession {
     const parts = sc.modelTurn?.parts || [];
     for (const p of parts) {
       if (p.inlineData?.data) {
+        this.sawOutputThisTurn = true;
         if (!this.modelTurnActive) {
           this.modelTurnActive = true;
           this.resetUserTurn();
@@ -1034,15 +1081,38 @@ export class LiveSession {
       }
       if (p.text && this.onText) {
         const clean = cleanLiveText(p.text);
-        if (clean) this.onText(clean);
+        if (clean) {
+          this.sawOutputThisTurn = true;
+          this.onText(clean);
+        }
       }
     }
     // Napisy z transkrypcji mowy JARVIS-a (responseModalities = AUDIO nie zwraca tekstu w parts).
     if (sc.outputTranscription?.text && this.onText) {
       const clean = cleanLiveText(sc.outputTranscription.text);
-      if (clean) this.onText(clean);
+      if (clean) {
+        this.sawOutputThisTurn = true;
+        this.onText(clean);
+      }
     }
     if (sc.turnComplete) {
+      if (!this.sawOutputThisTurn && this.pendingToolSpeechFallback) {
+        const spokenFallback = this.pendingToolSpeechFallback;
+        this.pendingToolSpeechFallback = "";
+        if (this.onText) this.onText(spokenFallback);
+        try {
+          if (typeof window !== "undefined" && "speechSynthesis" in window && !this.muted) {
+            const u = new SpeechSynthesisUtterance(spokenFallback.slice(0, 260));
+            u.lang = "pl-PL";
+            window.speechSynthesis.speak(u);
+          }
+        } catch {
+          /* brak syntezatora systemowego */
+        }
+      } else {
+        this.pendingToolSpeechFallback = "";
+      }
+      this.sawOutputThisTurn = false;
       this.modelTurnActive = false;
       this.resumes = 0; // udana wymiana — licznik wznowień od nowa
       this.resetUserTurn();
@@ -1092,6 +1162,9 @@ export class LiveSession {
         });
       }
       if (!this.closed && responses.length > 0 && this.ws === callWs && this.ws?.readyState === WebSocket.OPEN) {
+        const firstRes = String(responses[responses.length - 1]?.response?.result || "").trim();
+        this.pendingToolSpeechFallback = firstRes ? cleanLiveText(firstRes).slice(0, 280) : "";
+        this.sawOutputThisTurn = false;
         this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
       }
     } finally {

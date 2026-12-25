@@ -326,11 +326,28 @@ export async function resolveGeminiLiveModels(
 ): Promise<GeminiLiveModels> {
   const key = String(apiKey || "").trim();
   if (!key) return pickGeminiLiveModels([], "none");
+  const isVaultHandle = key.indexOf("__jarvis_main_vault__:") === 0;
   let result: GeminiLiveModels;
   try {
-    const res = await fetchImpl("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
-      headers: { "x-goog-api-key": key },
-    });
+    let res: Response;
+    if (isVaultHandle) {
+      const isElectron = typeof window !== "undefined" && Boolean((window as unknown as { jarvisDesktop?: unknown }).jarvisDesktop);
+      if (isElectron) {
+        // W Electronie onBeforeSendHeaders wstrzykuje prawdziwy klucz `x-goog-api-key` po stronie procesu głównego.
+        res = await fetchImpl("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
+          headers: { "x-goog-api-key": key },
+        });
+      } else {
+        // W trybie przeglądarkowym pytamy lokalny przekaźnik :3230 (bez ujawniania klucza).
+        res = await fetchImpl("http://127.0.0.1:3230/api/gemini-live/models", {
+          headers: { "X-Live-Client": "jarvis-ui" },
+        });
+      }
+    } else {
+      res = await fetchImpl("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
+        headers: { "x-goog-api-key": key },
+      });
+    }
     if (res.status === 400 || res.status === 401 || res.status === 403) {
       result = pickGeminiLiveModels([], "none");
     } else if (!res.ok) {

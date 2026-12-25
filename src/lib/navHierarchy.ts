@@ -206,7 +206,6 @@ export const NAV_ITEMS: NavItemDef[] = [
     category: "desktop",
     kind: "screen",
     target: "forge",
-    gateId: "forge",
   },
   {
     id: "hud",

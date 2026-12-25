@@ -12,6 +12,63 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..");
 export const DEFAULT_PROFILES_PATH = path.join(REPO_ROOT, "config", "voice_profiles.json");
 
+const LIVE_ENV_WHITELIST = new Set([
+  "GEMINI_API_KEYS",
+  "GEMINI_API_KEY",
+  "NVIDIA_API_KEYS",
+  "NVIDIA_API_KEY",
+  "COHERE_API_KEY",
+  "GROQ_API_KEY",
+  "OPENROUTER_API_KEY",
+  "CEREBRAS_API_KEY",
+  "MISTRAL_API_KEY",
+  "OPENAI_API_KEY",
+  "OLLAMA_URL",
+  "MAX_DAILY_BUDGET_USD",
+]);
+
+export function hydrateOwnerEnvForLive(targetEnv = process.env) {
+  const candidates = [
+    path.join(os.homedir(), ".config", "jarvis", ".env"),
+    path.join(os.homedir(), ".gemini", ".env"),
+  ];
+  const loaded = [];
+  for (const filePath of candidates) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      for (const rawLine of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).trim().replace(/^export\s+/, "");
+        if (!LIVE_ENV_WHITELIST.has(k)) continue;
+        if (targetEnv[k] && String(targetEnv[k]).trim()) continue;
+        const v = line.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+        if (v && !v.startsWith("__jarvis_main_vault__:") && v !== "__jarvis_zero_key__") {
+          targetEnv[k] = v;
+          loaded.push(k);
+        }
+      }
+    } catch {
+      /* ignoruj brak/błąd odczytu */
+    }
+  }
+  const extraDirs = [
+    path.join(os.homedir(), ".npm-global", "bin"),
+    path.join(os.homedir(), ".local", "bin"),
+    path.join(os.homedir(), ".local", "ollama", "bin"),
+  ];
+  const pathParts = String(targetEnv.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const d of extraDirs) {
+    if (!pathParts.includes(d)) pathParts.unshift(d);
+  }
+  targetEnv.PATH = pathParts.join(path.delimiter);
+  return loaded;
+}
+
+hydrateOwnerEnvForLive(process.env);
+
 const SECRET_RULES = [
   {
     re: /(^|[^A-Za-z0-9_-])(?:sk-ant-|sk-proj-|sk-live-|sk-|AIza|gsk_|hf_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|xox[baprs]-|npm_|pypi-|AKIA|ASIA|xai-|r8_|csk-|tvly-)[A-Za-z0-9_\-+=/~.]{4,}/gi,

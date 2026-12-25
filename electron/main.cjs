@@ -3529,6 +3529,7 @@ if (!gotLock) {
     // W produkcyjnym Electronie główna ramka ładuje `file://.../dist/index.html`, co wysyła `Origin: null`.
     // Lokalny Forge (:3220), Site OS (:3210) i Jarvis Live (:3230) słusznie odrzucają `Origin: null` (ochrona przed sandboxowanymi iframe).
     // Dla ZWERYFIKOWANEJ głównej ramki Electrona podmieniamy `Origin: null` na `http://127.0.0.1` wyłącznie dla loopback :3210/:3220/:3230.
+    // Dodatkowo: Zero-Renderer-Leak dla Gemini Live WebSocket i HTTPS — wstrzykujemy `x-goog-api-key` z `mainEnvVault` po stronie `main`.
     session.defaultSession.webRequest.onBeforeSendHeaders(
       {
         urls: [
@@ -3540,16 +3541,36 @@ if (!gotLock) {
           "http://localhost:3230/*",
           "ws://127.0.0.1:3230/*",
           "ws://localhost:3230/*",
+          "wss://generativelanguage.googleapis.com/*",
+          "https://generativelanguage.googleapis.com/*",
         ],
       },
       (details, cb) => {
         const reqHeaders = { ...(details.requestHeaders || {}) };
         if (isMainRendererFrame(details)) {
-          const origKey = Object.keys(reqHeaders).find((k) => k.toLowerCase() === "origin");
-          const origVal = origKey ? String(reqHeaders[origKey] || "") : "";
-          if (!origVal || origVal === "null" || origVal.startsWith("file://")) {
-            if (origKey && origKey !== "Origin") delete reqHeaders[origKey];
-            reqHeaders.Origin = "http://127.0.0.1";
+          const urlStr = String(details.url || "");
+          if (/^wss?:\/\/generativelanguage\.googleapis\.com\//i.test(urlStr) || /^https:\/\/generativelanguage\.googleapis\.com\//i.test(urlStr)) {
+            const keyHdr = Object.keys(reqHeaders).find((k) => k.toLowerCase() === "x-goog-api-key");
+            const curVal = keyHdr ? String(reqHeaders[keyHdr] || "") : "";
+            const hasUrlKey = /[?&]key=([^&]+)/i.test(urlStr) && !/[?&]key=__jarvis_main_vault__/i.test(urlStr);
+            if (!hasUrlKey && (!curVal || curVal.includes("__jarvis_main_vault__:"))) {
+              const vault = getMainEnvVault();
+              const resolved = curVal.includes("__jarvis_main_vault__:")
+                ? vault.resolveKeyByHandle(curVal.trim())
+                : null;
+              const secret = resolved?.secret || vault.getProviderPool("gemini")[0] || "";
+              if (secret) {
+                if (keyHdr && keyHdr !== "x-goog-api-key") delete reqHeaders[keyHdr];
+                reqHeaders["x-goog-api-key"] = secret;
+              }
+            }
+          } else {
+            const origKey = Object.keys(reqHeaders).find((k) => k.toLowerCase() === "origin");
+            const origVal = origKey ? String(reqHeaders[origKey] || "") : "";
+            if (!origVal || origVal === "null" || origVal.startsWith("file://")) {
+              if (origKey && origKey !== "Origin") delete reqHeaders[origKey];
+              reqHeaders.Origin = "http://127.0.0.1";
+            }
           }
         }
         cb({ requestHeaders: reqHeaders });
@@ -3594,8 +3615,31 @@ if (!gotLock) {
 
     registerDesktopControl();
     buildMenu();
+    try {
+      app.setName("jarvis-ai-assistant");
+    } catch { /* ignore */ }
     createWindow();
     ensureTray();
+
+    // Auto-start lokalnych silników w tle (nieblokująco: Jarvis Live :3230 + Forge :3220)
+    const startVoiceArg = process.argv.some((a) => a === "--voice" || a === "--live");
+    const startForgeArg = process.argv.some((a) => a === "--forge");
+    setTimeout(() => {
+      try { void localLive().ensure("http://127.0.0.1:3230").catch(() => {}); } catch { /* ignore */ }
+      try { void localForge().ensure("http://127.0.0.1:3220").catch(() => {}); } catch { /* ignore */ }
+    }, 900).unref?.();
+    if (startVoiceArg && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.once("did-finish-load", () => {
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:voicemode");
+        }, 500);
+      });
+    }
+    if (startForgeArg) {
+      setTimeout(() => {
+        try { void openForgeWindow({}).catch(() => {}); } catch { /* ignore */ }
+      }, 1200).unref?.();
+    }
 
     // Globalny skrót: Ctrl+Alt+J przywołuje JARVIS-a nad każdą aplikacją.
     try {

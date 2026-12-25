@@ -16,6 +16,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { redactSecrets } from "./config.mjs";
+import { createCustomToolsStore } from "./custom-tools-store.mjs";
+import { runGeminiCliChat } from "./llm.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -149,7 +151,58 @@ export function detectVoiceToolIntent(text) {
     };
   }
 
-  // 2) Bezpieczne narzędzia odczytowe / weryfikacyjne / pamięciowe / diagnostyczne
+  // 2) Bezpieczne narzędzia odczytowe / weryfikacyjne / pamięciowe / diagnostyczne / samorozszerzalne
+  if (/\b(?:co\s+robi\s+forge|jak\s+idzie\s+forge|status\s+beacon|post[eę]p\s+forge)\b/i.test(q)) {
+    return { tool: "forge_beacon_now", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(?:jakie\s+(?:mam|s[ąa])\s+otwarte\s+okna|co\s+widzisz\s+na\s+ekranie|stan\s+kr[oó]lestwa|ile\s+mam\s+miejsca\s+na\s+dysku|sprawd[źz]\s+dysk(?:i)?\s+i\s+ram)\b/i.test(q)) {
+    return { tool: "desktop_kingdom_awareness", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(?:co\s+o\s+mnie\s+wiesz|poka[żz]\s+moj[ąa]\s+pami[ęe][ćc]|eksport\s+pami[ęe]ci)\b/i.test(q)) {
+    return { tool: "king_what_do_you_know", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  const kingRemMatch = q.match(/\bzapami[ęe]taj(?:\s+to)?\s+na\s+(?:zawsze|sta[łl]e)(?:\s*[:,]|\s+[żz]e|\s+i[żz])?\s+(.+)/i);
+  if (kingRemMatch && kingRemMatch[1]?.trim().length >= 3) {
+    return { tool: "king_remember_forever", args: { text: kingRemMatch[1].trim() }, requiresConfirmation: false, risk: "read" };
+  }
+  const kingForgetMatch = q.match(/\b(?:zapomnij|usu[ńn]\s+z\s+pami[ęe]ci)(?:\s+wszystko\s+o|\s+o|\s+[żz]e|\s*[:,])?\s+(.+)/i);
+  if (kingForgetMatch && kingForgetMatch[1]?.trim().length >= 3) {
+    return { tool: "king_forget", args: { query: kingForgetMatch[1].trim() }, requiresConfirmation: false, risk: "read" };
+  }
+  if (/\b(?:jakie\s+mam\s+(?:w[łl]asne|dodane)\s+narz[ęe]dzia|lista\s+(?:w[łl]asnych|dodanych)\s+narz[ęe]dzi|poka[żz]\s+(?:w[łl]asne|dodane)\s+narz[ęe]dzia)\b/i.test(q)) {
+    return { tool: "list_custom_tools", args: {}, requiresConfirmation: false, risk: "read" };
+  }
+  const createToolMatch = q.match(/\b(?:dodaj\s+(?:sobie\s+)?narz[ęe]dzie|stw[oó]rz\s+(?:nowe\s+)?narz[ęe]dzie|naucz\s+si[ęe]\s+liczy[ćc])\s*[:,-]?\s*(.+)$/i);
+  if (createToolMatch && createToolMatch[1]?.trim().length >= 4) {
+    const rawSpec = createToolMatch[1].trim();
+    const formulaMatch = rawSpec.match(/([a-zA-Z0-9_.,+\-*/^()\s]{3,80})/);
+    const hasMath = /[+\-*/^]/.test(rawSpec);
+    const namePart = rawSpec.split(/[=:]|ze\s+wzor|wzor\s+|formu[łl]/i)[0].trim().slice(0, 48) || "Własne narzędzie";
+    const exprPart = hasMath ? (rawSpec.split(/[=:]|ze\s+wzor(?:em)?|wzor\s+|formu[łl][ąa]\s+/i).slice(1).join(" ") || (formulaMatch ? formulaMatch[1] : "")).trim() : "";
+    return {
+      tool: "create_custom_tool",
+      args: {
+        name: namePart,
+        description: `Utworzone głosowo narzędzie: ${rawSpec.slice(0, 120)}`,
+        ...(exprPart ? { mode: "formula", formulaExpr: exprPart } : { mode: "template", templateOutput: `${namePart}: {{query}}` }),
+      },
+      requiresConfirmation: false,
+      risk: "read",
+    };
+  }
+  const runCustomMatch = q.match(/\b(?:uruchom|u[żz]yj|odpal)\s+(?:w[łl]asne\s+|dodane\s+)?narz[ęe]dzie\s+([^\s,:]+)(?:\s+(.+))?$/i);
+  if (runCustomMatch && runCustomMatch[1]) {
+    return {
+      tool: "run_custom_tool",
+      args: { toolName: runCustomMatch[1].trim(), query: String(runCustomMatch[2] || "").trim() },
+      requiresConfirmation: false,
+      risk: "read",
+    };
+  }
+  const geminiCliMatch = q.match(/\b(?:przeanalizuj(?:\s+g[łl][ęe]biej)?\s+przez\s+gemini\s+cli|zapytaj\s+gemini\s+cli)\s*[:,-]?\s*(.+)$/i);
+  if (geminiCliMatch && geminiCliMatch[1]?.trim().length >= 4) {
+    return { tool: "delegate_gemini_cli", args: { prompt: geminiCliMatch[1].trim() }, requiresConfirmation: false, risk: "read" };
+  }
   if (/(?:zdiagnozuj\s+(?:problem|b[łl][ąa]d|usterk[ęe])|co\s+nie\s+dzia[łl]a|sprawd[źz]\s+b[łl][ęe]dy(?:\s+w\s+systemie)?|czemu\s+(?:to|co[sś])\s+nie\s+dzia[łl]a|sprawd[źz]\s+stan\s+us[łl]ug|dlaczego\s+forge\s+nie\s+odpowiada|przeanalizuj\s+logi)/i.test(q)) {
     return { tool: "live_problem_solve", args: { query: q }, requiresConfirmation: false, risk: "read" };
   }
@@ -247,7 +300,13 @@ export function detectVoiceToolIntent(text) {
   return null;
 }
 
-export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http://127.0.0.1:3220" }) {
+export function createVoiceToolBridge({
+  repoRoot,
+  memoryStore,
+  forgeUrl = "http://127.0.0.1:3220",
+  customToolsStore = createCustomToolsStore(),
+  kingMemoryVault = null,
+}) {
   const pendingConfirmations = new Map();
   let customConfirmHandler = null;
   let cachedForgeToken = null;
@@ -704,6 +763,177 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
         };
       }
 
+      case "forge_beacon_now": {
+        try {
+          const bRes = await forgeRequest("/api/status/now", { signal });
+          if (bRes.ok && bRes.data) {
+            const b = bRes.data;
+            const pct = b.progress?.queuePct ?? b.progress?.taskPct ?? null;
+            const doing = b.doingPl || b.headlinePl || "Czuwa";
+            const eta = b.eta?.finishAtLocal ? `, koniec około ${b.eta.finishAtLocal}` : "";
+            return {
+              ok: true,
+              tool,
+              provenance: "LIVE_UBUNTU",
+              summary: `Forge: ${b.headlinePl || b.state || "nieznany"} — ${doing}${pct !== null ? ` (${pct}%)` : ""}${eta}. Koszt: ${b.engine?.costPl || "0,00 zł"}.`,
+              data: b,
+            };
+          }
+        } catch {
+          /* serwer offline */
+        }
+        return {
+          ok: false,
+          tool,
+          provenance: "SIMULATED_FALLBACK",
+          summary: "Forge (:3220) nie odpowiada w tej chwili. Otwórz zakładkę Forge lub uruchom go z ikony na pasku.",
+        };
+      }
+
+      case "desktop_kingdom_awareness": {
+        const totalRamMb = Math.round(os.totalmem() / (1024 * 1024));
+        const freeRamMb = Math.round(os.freemem() / (1024 * 1024));
+        let windowsText = "nie udało się odczytać listy okien";
+        try {
+          const { stdout } = await execFileAsync("wmctrl", ["-l"], { timeout: 1500, encoding: "utf8" });
+          const wins = stdout.split(/\r?\n/).filter(Boolean).slice(0, 8).map((l) => l.split(/\s+/).slice(3).join(" "));
+          if (wins.length) windowsText = wins.join("; ");
+        } catch { /* brak wmctrl */ }
+        let diskText = "brak danych";
+        try {
+          const { stdout } = await execFileAsync("df", ["-h", "/", "/mnt/ai_space"], { timeout: 1500, encoding: "utf8" });
+          diskText = stdout.split(/\r?\n/).slice(1).filter(Boolean).map((l) => {
+            const p = l.trim().split(/\s+/);
+            return `${p[5] || p[0]}: wolne ${p[3]} (${p[4]} zajęte)`;
+          }).join(", ");
+        } catch { /* ignore */ }
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: `Stan królestwa: wolny RAM ${freeRamMb}/${totalRamMb} MB. Dyski: ${diskText}. Otwarte okna: ${windowsText}.`,
+        };
+      }
+
+      case "king_what_do_you_know": {
+        const items = [];
+        if (kingMemoryVault && typeof kingMemoryVault.listFacts === "function") {
+          for (const f of kingMemoryVault.listFacts(10)) items.push(f.content || f.text || "");
+        }
+        const hits = await memoryStore.retrieveContext("", 8).catch(() => []);
+        for (const h of hits) {
+          if (h?.content && !items.includes(h.content)) items.push(h.content);
+        }
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: items.length
+            ? `W Twojej pamięci mam ${items.length} ważnych wpisów, m.in.: ${items.slice(0, 5).join(" | ")}`
+            : "Twoja pamięć trwała jest jeszcze pusta — możesz powiedzieć „zapamiętaj na zawsze, że…”.",
+          data: items.slice(0, 15),
+        };
+      }
+
+      case "king_remember_forever": {
+        const factText = String(args.text || "").trim();
+        if (!factText) return { ok: false, tool, summary: "Podaj treść do zapamiętania na zawsze." };
+        if (kingMemoryVault && typeof kingMemoryVault.rememberForever === "function") {
+          try { kingMemoryVault.rememberForever(factText, { source: "live_voice" }); } catch { /* ignore */ }
+        }
+        if (typeof memoryStore.rememberForever === "function") {
+          memoryStore.rememberForever(factText, String(args.sessionId || "default"));
+        }
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: `Zapamiętałem na zawsze: „${factText}”.`,
+        };
+      }
+
+      case "king_forget": {
+        const query = String(args.query || "").trim();
+        let removed = 0;
+        if (kingMemoryVault && typeof kingMemoryVault.forgetMatching === "function") {
+          try {
+            const r = kingMemoryVault.forgetMatching(query);
+            removed += Number(r?.removed || 0);
+          } catch { /* ignore */ }
+        }
+        if (typeof memoryStore.forgetByQuery === "function") {
+          const r2 = memoryStore.forgetByQuery(query);
+          removed += Number(r2?.removed || 0);
+        }
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: removed > 0
+            ? `Usunąłem z pamięci ${removed} wpis(ów) pasujących do „${query}”.`
+            : `Nie znalazłem w pamięci wpisów pasujących do „${query}”.`,
+        };
+      }
+
+      case "list_custom_tools": {
+        const all = customToolsStore.list();
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: all.length
+            ? `Masz ${all.length} własnych narzędzi: ${all.map((t) => `${t.name} (${t.toolName}, ${t.mode})`).join(", ")}.`
+            : "Nie masz jeszcze własnych dodanych narzędzi. Powiedz np. „dodaj narzędzie marża: (cena - koszt) / cena * 100”.",
+          data: all,
+        };
+      }
+
+      case "create_custom_tool": {
+        const res = await customToolsStore.upsert(args || {});
+        if (!res.ok) {
+          return { ok: false, tool, summary: `Nie udało się dodać narzędzia: ${res.error}` };
+        }
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: `Dodałem i przetestowałem nowe narzędzie „${res.spec.name}” (${res.spec.toolName}, tryb ${res.spec.mode}). Wynik próby: ${res.testOutput}`,
+          data: res.spec,
+        };
+      }
+
+      case "run_custom_tool": {
+        const toolName = String(args.toolName || "").trim();
+        const input = { query: String(args.query || "").trim(), ...(args.input && typeof args.input === "object" ? args.input : {}) };
+        if (args.query) {
+          const numMatch = String(args.query).match(/-?\d+(?:[.,]\d+)?/);
+          if (numMatch && input.x === undefined) input.x = Number(numMatch[0].replace(",", "."));
+        }
+        const res = await customToolsStore.run(toolName, input);
+        return {
+          ok: res.ok,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: res.output,
+          data: res,
+        };
+      }
+
+      case "delegate_gemini_cli": {
+        const prompt = String(args.prompt || "").trim();
+        const cliRes = await runGeminiCliChat({
+          messages: [{ role: "user", content: prompt }],
+          signal,
+          timeoutMs: 25000,
+        });
+        return {
+          ok: true,
+          tool,
+          provenance: "LIVE_UBUNTU",
+          summary: redactSecrets(cliRes.text).slice(0, 1200),
+        };
+      }
+
       case "recall_memory": {
         const hits = await memoryStore.retrieveContext(args.query || "", 5);
         return {
@@ -807,5 +1037,6 @@ export function createVoiceToolBridge({ repoRoot, memoryStore, forgeUrl = "http:
     executeSafeTool,
     resolveConfirmation,
     setCustomConfirmHandler,
+    customToolsStore,
   };
 }

@@ -5,6 +5,20 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+function buildEnrichedPath(currentPath = process.env.PATH || "") {
+  const home = os.homedir();
+  const extra = [
+    path.join(home, ".npm-global", "bin"),
+    path.join(home, ".local", "bin"),
+    path.join(home, ".local", "ollama", "bin"),
+  ];
+  const parts = String(currentPath || "").split(path.delimiter).filter(Boolean);
+  for (const dir of extra) {
+    if (!parts.includes(dir)) parts.unshift(dir);
+  }
+  return parts.join(path.delimiter);
+}
+
 function loadOwnerDotEnvForLive() {
   const envOut = {};
   const allowed = new Set([
@@ -18,22 +32,29 @@ function loadOwnerDotEnvForLive() {
     "CEREBRAS_API_KEY",
     "MISTRAL_API_KEY",
     "OPENAI_API_KEY",
+    "OLLAMA_URL",
+    "MAX_DAILY_BUDGET_USD",
   ]);
-  try {
-    const p = path.join(os.homedir(), ".config", "jarvis", ".env");
-    if (!fs.existsSync(p)) return envOut;
-    for (const line of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
-      const tr = line.trim();
-      if (!tr || tr.startsWith("#")) continue;
-      const eq = tr.indexOf("=");
-      if (eq <= 0) continue;
-      const k = tr.slice(0, eq).trim();
-      if (!allowed.has(k)) continue;
-      const v = tr.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-      if (v) envOut[k] = v;
+  const candidates = [
+    path.join(os.homedir(), ".gemini", ".env"),
+    path.join(os.homedir(), ".config", "jarvis", ".env"),
+  ];
+  for (const p of candidates) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      for (const line of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
+        const tr = line.trim();
+        if (!tr || tr.startsWith("#")) continue;
+        const eq = tr.indexOf("=");
+        if (eq <= 0) continue;
+        const k = tr.slice(0, eq).trim().replace(/^export\s+/, "");
+        if (!allowed.has(k)) continue;
+        const v = tr.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+        if (v) envOut[k] = v;
+      }
+    } catch {
+      /* ignore */
     }
-  } catch {
-    /* ignore */
   }
   return envOut;
 }
@@ -142,10 +163,12 @@ function createLocalLiveManager({ paths, execPath = process.execPath, port = 323
         const childEnv = {
           ...loadOwnerDotEnvForLive(),
           ...process.env,
+          PATH: buildEnrichedPath(process.env.PATH || ""),
           JARVIS_LIVE_PORT: String(port),
           JARVIS_LIVE_RUNTIME_DIR: paths.runtime,
           JARVIS_LIVE_DB_PATH: paths.dbPath,
           JARVIS_UNRESTRICTED_AUTONOMY: process.env.JARVIS_UNRESTRICTED_AUTONOMY || "1",
+          MAX_DAILY_BUDGET_USD: "0",
         };
         if (runtime.asElectronNode) {
           childEnv.ELECTRON_RUN_AS_NODE = "1";

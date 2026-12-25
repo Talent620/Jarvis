@@ -1,15 +1,22 @@
 /**
  * JARVIS LIVE — Strumieniowy silnik LLM z dzieleniem na zdania (Sentence-Level Streaming),
- * obsługą AbortController dla natychmiastowego BARGE-IN oraz automatycznym fallbackiem do lokalnej Ollamy.
+ * obsługą AbortController dla natychmiastowego BARGE-IN, natywnym Gemini SSE (`x-goog-api-key`),
+ * darmowym fallbackiem `gemini` CLI oraz automatycznym fallbackiem do lokalnej Ollamy.
  */
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const PL_ABBREVIATIONS = /\b(?:np|tzn|itp|itd|m\.in|ok|dr|prof|inż|ul|godz|nr|tys|mln|r)\.\s*$/i;
 
 /**
- * Oczyść fragment odpowiedzi pod naturalną wymowę TTS (bez markdownu, emoji, bloków kodu).
+ * Oczyść fragment odpowiedzi pod naturalną wymowę TTS (bez markdownu, emoji, bloków kodu i <think>).
  */
 export function cleanForSpokenPolish(raw) {
   let t = String(raw || "");
+  t = t.replace(/<think>[\s\S]*?<\/think>/gi, " ");
+  t = t.replace(/<think>[\s\S]*$/gi, " ");
   t = t.replace(/```[\s\S]*?```/g, " (fragment kodu widoczny w transkrypcji) ");
   t = t.replace(/`([^`]+)`/g, "$1");
   t = t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1");
@@ -188,9 +195,9 @@ async function streamOllamaChat({
   think,
   signal,
   onDelta,
-  timeoutBudgetMs = 20000,
-  stallTimeoutMs = 9000,
-  connectTimeoutMs = 1500,
+  timeoutBudgetMs = 45000,
+  stallTimeoutMs = 35000,
+  connectTimeoutMs = 5000,
 }) {
   const base = String(endpoint || "http://127.0.0.1:11434").replace(/\/+$/, "");
   const watchdog = createStreamWatchdog(signal, timeoutBudgetMs, stallTimeoutMs);
@@ -217,7 +224,7 @@ async function streamOllamaChat({
         messages,
         stream: true,
         think: Boolean(think),
-        keep_alive: "15m",
+        keep_alive: "30m",
         options,
       }),
       signal: watchdog.signal,
@@ -402,6 +409,187 @@ async function streamOpenAICompatible({
   return { text: fullText, outputTokens: chunks };
 }
 
+/**
+ * Natywny strumień Gemini (`x-goog-api-key` SSE) — działa zarówno dla kluczy `AIza...`, jak i `AQ....`.
+ */
+export async function streamGeminiNativeChat({
+  apiKey,
+  model = "gemini-2.5-flash",
+  messages = [],
+  options = {},
+  signal,
+  onDelta,
+  timeoutBudgetMs = 25000,
+  stallTimeoutMs = 12000,
+  connectTimeoutMs = 4500,
+}) {
+  const cleanKey = String(apiKey || "").trim();
+  if (!cleanKey) {
+    const err = new Error("Brak klucza Gemini API");
+    err.status = 401;
+    throw err;
+  }
+  const cleanModel = String(model || "gemini-2.5-flash").replace(/^models\//, "");
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse`;
+  const systemParts = [];
+  const contents = [];
+  for (const m of messages) {
+    const text = String(m?.content || "").trim();
+    if (!text) continue;
+    if (m.role === "system") {
+      systemParts.push({ text });
+    } else {
+      contents.push({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text }],
+      });
+    }
+  }
+  if (!contents.length) {
+    contents.push({ role: "user", parts: [{ text: "Cześć" }] });
+  }
+  const body = {
+    contents,
+    ...(systemParts.length ? { systemInstruction: { parts: systemParts } } : {}),
+    generationConfig: {
+      temperature: options.temperature ?? 0.45,
+      maxOutputTokens: Math.min(2048, options.num_predict ?? 560),
+    },
+  };
+  const watchdog = createStreamWatchdog(signal, timeoutBudgetMs, stallTimeoutMs);
+  let connectTimer = setTimeout(() => {
+    watchdog.abort(`Gemini connect timeout (${connectTimeoutMs}ms)`);
+  }, connectTimeoutMs);
+  let reader = null;
+  let sseBuf = "";
+  let fullText = "";
+  let chunks = 0;
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": cleanKey,
+      },
+      body: JSON.stringify(body),
+      signal: watchdog.signal,
+    });
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+    if (!res.ok || !res.body) {
+      const errText = await res.text().catch(() => "");
+      const err = new Error(`Gemini native HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      err.status = res.status;
+      throw err;
+    }
+    reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const processLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) return;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") return;
+      let obj;
+      try { obj = JSON.parse(payload); } catch { return; }
+      const parts = obj.candidates?.[0]?.content?.parts || [];
+      for (const p of parts) {
+        if (typeof p?.text === "string" && p.text) {
+          fullText += p.text;
+          chunks += 1;
+          onDelta(p.text);
+        }
+      }
+    };
+    for (;;) {
+      if (signal?.aborted) throw new Error("aborted");
+      if (watchdog.signal.aborted) throw new Error(watchdog.getTimedOutReason() || "aborted");
+      const { value, done } = await reader.read();
+      if (done) break;
+      watchdog.touch();
+      sseBuf += decoder.decode(value, { stream: true });
+      const lines = sseBuf.split("\n");
+      sseBuf = lines.pop() || "";
+      for (const line of lines) processLine(line);
+    }
+    sseBuf += decoder.decode();
+    if (sseBuf.trim()) {
+      for (const line of sseBuf.split("\n")) processLine(line);
+    }
+  } finally {
+    if (connectTimer) clearTimeout(connectTimer);
+    watchdog.dispose();
+    if (reader) {
+      try { await reader.cancel(); } catch { /* ignore */ }
+    }
+  }
+  return { text: fullText, outputTokens: chunks };
+}
+
+function resolveGeminiCliBinary() {
+  const candidates = [
+    path.join(os.homedir(), ".npm-global", "bin", "gemini"),
+    "/usr/local/bin/gemini",
+    "/usr/bin/gemini",
+  ];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch {
+      /* ignore */
+    }
+  }
+  return "";
+}
+
+/**
+ * Zero-cost (`$0` OAuth) fallback przez oficjalne `gemini` CLI (bez powłoki shell).
+ */
+export async function runGeminiCliChat({ messages = [], signal, onDelta, timeoutMs = 22000 }) {
+  const bin = resolveGeminiCliBinary();
+  if (!bin) throw new Error("gemini CLI not installed");
+  const lines = messages
+    .slice(-8)
+    .map((m) => {
+      const role = m.role === "system" ? "SYSTEM" : m.role === "assistant" ? "JARVIS" : "USER";
+      return `${role}: ${String(m.content || "").slice(0, 700)}`;
+    })
+    .join("\n\n");
+  const prompt = `${lines}\n\nOdpowiedz krótko po polsku (bez markdownu, gotowe do odczytania na głos).`;
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      bin,
+      ["-p", prompt],
+      {
+        encoding: "utf8",
+        timeout: timeoutMs,
+        maxBuffer: 1024 * 1024,
+        signal,
+        env: { ...process.env, NO_COLOR: "1" },
+      },
+      (err, stdout) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        const clean = String(stdout || "")
+          .replace(/\r/g, "")
+          .trim()
+          .slice(0, 1800);
+        if (!clean) {
+          reject(new Error("gemini CLI returned empty output"));
+          return;
+        }
+        onDelta?.(clean);
+        resolve({ text: clean, outputTokens: Math.ceil(clean.length / 4) });
+      },
+    );
+    child.unref?.();
+  });
+}
+
 // === Bezpieczny parser puli kluczy NVIDIA NIM + cooldown kwarantanny (402/403/offline Ollama) ===
 const SINGLE_NVAPI_RE = /^nvapi-[A-Za-z0-9_-]{30,95}$/;
 let nvidiaKeyRoundRobinIdx = 0;
@@ -579,13 +767,18 @@ export async function streamVoiceLlm({
       throw new Error(`${target.provider} cooldown`);
     }
     if (typeof customStreamProvider === "function") {
-      return customStreamProvider({
+      const beforeLen = fullText.length;
+      const customRes = await customStreamProvider({
         messages,
         profile: target,
         mode,
         signal,
         onDelta: emitDelta,
       });
+      if (!signal?.aborted && !cleanForSpokenPolish(fullText.slice(beforeLen)).trim()) {
+        throw new Error(`Empty LLM spoken response from ${target.provider || "custom"}`);
+      }
+      return customRes;
     }
     const opts = {
       num_ctx: target.num_ctx || 8192,
@@ -593,8 +786,15 @@ export async function streamVoiceLlm({
       temperature: target.temperature ?? 0.5,
     };
     const effectiveTimeout = Number(target.timeout_ms) > 0 ? Number(target.timeout_ms) : timeoutBudgetMs;
+    const beforeLen = fullText.length;
+    const assertNonEmpty = (resObj) => {
+      if (!signal?.aborted && !cleanForSpokenPolish(fullText.slice(beforeLen)).trim()) {
+        throw new Error(`Empty LLM spoken response from ${target.provider || "llm"}`);
+      }
+      return resObj;
+    };
     if (target.provider === "ollama") {
-      return streamOllamaChat({
+      const r = await streamOllamaChat({
         endpoint: target.endpoint || localFallbackUrl,
         model: target.model || "qwen3:4b-instruct-2507-q4_K_M",
         messages,
@@ -602,9 +802,41 @@ export async function streamVoiceLlm({
         think: Boolean(target.think),
         signal,
         onDelta: emitDelta,
-        timeoutBudgetMs: effectiveTimeout,
-        stallTimeoutMs,
+        timeoutBudgetMs: Math.max(effectiveTimeout, 45000),
+        stallTimeoutMs: Math.max(stallTimeoutMs, 35000),
+        connectTimeoutMs: target.connectTimeoutMs || 5000,
       });
+      return assertNonEmpty(r);
+    }
+    if (target.provider === "gemini_cli") {
+      const r = await runGeminiCliChat({
+        messages,
+        signal,
+        onDelta: emitDelta,
+        timeoutMs: Math.max(22000, Math.min(effectiveTimeout, 30000)),
+      });
+      return assertNonEmpty(r);
+    }
+    if (target.provider === "gemini" && !String(target.endpoint || "").includes("/openai")) {
+      const gKey =
+        target.apiKey ||
+        String(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "")
+          .split(/[\n,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)[0] ||
+        "";
+      const r = await streamGeminiNativeChat({
+        apiKey: gKey,
+        model: target.model || "gemini-2.5-flash",
+        messages,
+        options: opts,
+        signal,
+        onDelta: emitDelta,
+        timeoutBudgetMs: effectiveTimeout,
+        stallTimeoutMs: Math.max(stallTimeoutMs, 12000),
+        connectTimeoutMs: target.connectTimeoutMs || 4500,
+      });
+      return assertNonEmpty(r);
     }
     const pickFirstKey = (raw) =>
       String(raw || "")
@@ -640,7 +872,7 @@ export async function streamVoiceLlm({
       (endpointLower.includes("openai.com") ? pickFirstKey(process.env.OPENAI_API_KEY) : "") ||
       (!isOfficialProviderEndpoint ? pickFirstKey(process.env.JARVIS_LIVE_REMOTE_TOKEN) : "") ||
       "";
-    return streamOpenAICompatible({
+    const r = await streamOpenAICompatible({
       endpoint: target.endpoint,
       apiKey,
       model: target.model,
@@ -652,6 +884,7 @@ export async function streamVoiceLlm({
       stallTimeoutMs,
       connectTimeoutMs: target.connectTimeoutMs,
     });
+    return assertNonEmpty(r);
   };
 
   let activeProvider = profile.provider || "ollama";
@@ -733,10 +966,10 @@ export async function streamVoiceLlm({
         fallbackCandidates.push({
           ...profile,
           provider: "gemini",
-          endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
+          endpoint: "https://generativelanguage.googleapis.com/v1beta",
           model: "gemini-2.5-flash",
           apiKey: geminiEnv,
-          connectTimeoutMs: 3000,
+          connectTimeoutMs: 4500,
         });
       }
       if (groqEnv && profile.provider !== "groq" && !isProviderInCooldown("groq")) {
@@ -775,7 +1008,15 @@ export async function streamVoiceLlm({
           provider: profile.fallback_provider || "ollama",
           endpoint: localFallbackUrl,
           model: profile.fallback_model || "qwen3:4b-instruct-2507-q4_K_M",
-          connectTimeoutMs: 1500,
+          connectTimeoutMs: 5000,
+        });
+      }
+      if (allowCloudFallback && !isProviderInCooldown("gemini_cli") && resolveGeminiCliBinary()) {
+        fallbackCandidates.push({
+          ...profile,
+          provider: "gemini_cli",
+          model: "gemini-cli-oauth-free",
+          endpoint: "local://gemini-cli",
         });
       }
 

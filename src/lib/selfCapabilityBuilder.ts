@@ -9,7 +9,7 @@
 import { buildSkillPackage, removeSkill, type SkillDomain } from "./skillsManager";
 import type { ToolDef } from "./tools";
 
-export type CapabilityExecutionMode = "formula" | "template" | "workflow";
+export type CapabilityExecutionMode = "formula" | "template" | "workflow" | "http_json";
 
 export interface DynamicCapabilityInput {
   name: string;
@@ -27,6 +27,8 @@ export interface DynamicCapabilitySpec {
   formulaExpr?: string;
   templateOutput?: string;
   workflowSteps?: string[];
+  httpUrl?: string;
+  jsonPath?: string;
   inputs: DynamicCapabilityInput[];
   createdAt: number;
   enabled: boolean;
@@ -206,7 +208,41 @@ function saveDynamicCapabilities(list: DynamicCapabilitySpec[]): void {
   }
 }
 
+function validateSafePublicHttpsUrl(rawUrl: string): { ok: boolean; error?: string } {
+  const s = String(rawUrl || "").trim();
+  if (!/^https:\/\//i.test(s)) {
+    return { ok: false, error: "Tryb http_json akceptuje wyłącznie publiczne adresy HTTPS." };
+  }
+  if (/^https:\/\/(?:localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[::1\]|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(s)) {
+    return { ok: false, error: "Zablokowano prywatny/lokalny adres URL (ochrona SSRF)." };
+  }
+  return { ok: true };
+}
+
+function syncSpecToLocalBridge(spec: DynamicCapabilitySpec): void {
+  if (typeof fetch !== "function" || typeof window === "undefined") return;
+  try {
+    void fetch("http://127.0.0.1:3230/api/custom-tools", {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Live-Client": "jarvis-ui" },
+      body: JSON.stringify(spec),
+    }).catch(() => { /* serwer :3230 może być chwilowo wyłączony */ });
+  } catch {
+    /* ignore */
+  }
+}
+
 function executeDynamicSpec(spec: DynamicCapabilitySpec, input: Record<string, unknown>): string {
+  if (spec.mode === "http_json" && spec.httpUrl) {
+    let url = String(spec.httpUrl || "").trim();
+    for (const k of Object.keys(input)) {
+      url = url.split(`{{${k}}}`).join(encodeURIComponent(String(input[k] ?? "")));
+    }
+    const chk = validateSafePublicHttpsUrl(url);
+    if (!chk.ok) return `Błąd http_json (${spec.name}): ${chk.error}`;
+    return `[${spec.name}] Gotowe zapytanie HTTPS: ${url}${spec.jsonPath ? ` (pole: ${spec.jsonPath})` : ""}`;
+  }
+
   if (spec.mode === "formula" && spec.formulaExpr) {
     const vars: Record<string, number> = {};
     for (let i = 0; i < spec.inputs.length; i++) {
@@ -270,6 +306,27 @@ export function registerCapabilityIntoTools(spec: DynamicCapabilitySpec, registe
     def,
     async (rawInput) => {
       const inp = rawInput && typeof rawInput === "object" ? (rawInput as Record<string, unknown>) : {};
+      if (spec.mode === "http_json" && typeof fetch === "function") {
+        let targetUrl = String(spec.httpUrl || "").trim();
+        for (const k of Object.keys(inp)) {
+          targetUrl = targetUrl.split(`{{${k}}}`).join(encodeURIComponent(String(inp[k] ?? "")));
+        }
+        const chk = validateSafePublicHttpsUrl(targetUrl);
+        if (!chk.ok) return `Błąd (${spec.name}): ${chk.error}`;
+        try {
+          const bridgeRes = await fetch("http://127.0.0.1:3230/api/custom-tools/run", {
+            method: "POST",
+            headers: { "content-type": "application/json", "X-Live-Client": "jarvis-ui" },
+            body: JSON.stringify({ toolName: spec.toolName, input: inp }),
+          });
+          if (bridgeRes.ok) {
+            const j = (await bridgeRes.json()) as { output?: string };
+            if (j && j.output) return j.output;
+          }
+        } catch {
+          /* fallback poniżej */
+        }
+      }
       return executeDynamicSpec(spec, inp);
     },
     { replace: true },
@@ -289,6 +346,8 @@ export function createAndInstallDynamicCapability(
     formulaExpr?: string;
     templateOutput?: string;
     workflowSteps?: string[];
+    httpUrl?: string;
+    jsonPath?: string;
     inputs?: DynamicCapabilityInput[];
   },
   deps: { registerFn?: DynamicRegisterFn } = {},
@@ -298,7 +357,7 @@ export function createAndInstallDynamicCapability(
   if (name.length < 2 || description.length < 4) {
     return { ok: false, error: "Podaj czytelną nazwę oraz krótki opis działania nowej funkcji." };
   }
-  const combined = `${name} ${description} ${params.formulaExpr || ""} ${params.templateOutput || ""}`;
+  const combined = `${name} ${description} ${params.formulaExpr || ""} ${params.templateOutput || ""} ${params.httpUrl || ""}`;
   if (UNSAFE_EXPR_RE.test(combined)) {
     return { ok: false, error: "Odrzucono niebezpieczny kod (eval / script / prototype pollution)." };
   }
@@ -307,7 +366,13 @@ export function createAndInstallDynamicCapability(
   const id = `custom-${slug.split("_").join("-")}`;
   const toolName = `custom_${slug}`;
   const mode: CapabilityExecutionMode =
-    params.mode || (params.formulaExpr ? "formula" : params.workflowSteps?.length ? "workflow" : "template");
+    params.mode ||
+    (params.httpUrl ? "http_json" : params.formulaExpr ? "formula" : params.workflowSteps?.length ? "workflow" : "template");
+
+  if (mode === "http_json") {
+    const chk = validateSafePublicHttpsUrl(String(params.httpUrl || "").replace(/\{\{[^}]+\}\}/g, "test"));
+    if (!chk.ok) return { ok: false, error: chk.error };
+  }
 
   const inputs = Array.isArray(params.inputs) && params.inputs.length > 0
     ? params.inputs
@@ -325,6 +390,8 @@ export function createAndInstallDynamicCapability(
     formulaExpr: params.formulaExpr,
     templateOutput: params.templateOutput || `${name}: wykonano dla „{{query}}”.`,
     workflowSteps: params.workflowSteps,
+    httpUrl: params.httpUrl,
+    jsonPath: params.jsonPath,
     inputs,
     createdAt: Date.now(),
     enabled: true,
@@ -336,11 +403,11 @@ export function createAndInstallDynamicCapability(
     testInput[inputs[i].name] = mode === "formula" ? 10 : "test";
   }
   const testOutput = executeDynamicSpec(spec, testInput);
-  if (/^Błąd formuły/i.test(testOutput)) {
+  if (/^Błąd (?:formuły|http_json)/i.test(testOutput)) {
     return { ok: false, error: testOutput };
   }
 
-  // Zapis do Skills Manager + LocalStorage
+  // Zapis do Skills Manager + LocalStorage + mostek lokalny :3230
   buildSkillPackage({
     id,
     name,
@@ -353,6 +420,7 @@ export function createAndInstallDynamicCapability(
   const existing = listDynamicCapabilities().filter((c) => c.toolName !== toolName);
   existing.unshift(spec);
   saveDynamicCapabilities(existing.slice(0, 50));
+  syncSpecToLocalBridge(spec);
 
   if (deps.registerFn) {
     registerCapabilityIntoTools(spec, deps.registerFn);

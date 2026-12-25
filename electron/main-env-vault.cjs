@@ -150,6 +150,7 @@ function createMainEnvVault(opts = {}) {
       }
     }
     paths.push(path.join(os.homedir(), ".config", "jarvis", ".env"));
+    paths.push(path.join(os.homedir(), ".gemini", ".env"));
     if (opts.repoRoot) paths.push(path.join(opts.repoRoot, ".env"));
     return paths;
   };
