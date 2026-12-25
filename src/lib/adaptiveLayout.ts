@@ -288,11 +288,11 @@ export const LAYOUT_PRESETS: LayoutPresetMeta[] = [
       rightWidth: 396,
       rightTab: "diagnostics",
       bottomOpen: true,
-      bottomHeight: 224,
+      bottomHeight: 210,
       bottomTab: "logs",
-      splitEnabled: true,
-      mainRatio: 54,
-      splitPanes: [{ id: "pane-1", module: "logs", ratio: 46 }],
+      splitEnabled: false,
+      mainRatio: 60,
+      splitPanes: [{ id: "pane-1", module: "tasks", ratio: 40 }],
       showQuickActionsBar: true,
     },
   },
@@ -461,7 +461,15 @@ function sanitizeConfig(raw: unknown): AdaptiveLayoutConfig {
         : null,
     previousSnapshot: r.previousSnapshot || null,
     split: {
-      enabled: Boolean(r.split?.enabled),
+      enabled:
+        Boolean(r.split?.enabled) &&
+        !(
+          r.preset === "developer" &&
+          Boolean(r.bottomOpen) &&
+          (r.bottomTab === "logs" || !r.bottomTab) &&
+          normSplit.panes.length === 1 &&
+          normSplit.panes[0]?.module === "logs"
+        ),
       mainRatio: normSplit.mainRatio,
       panes: normSplit.panes,
     },

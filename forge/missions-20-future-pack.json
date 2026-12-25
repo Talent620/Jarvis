@@ -1,0 +1,167 @@
+{
+  "packId": "forge-20-future-pack-2026",
+  "projectTitle": "Pakiet 20 Zadań Przyszłości — Królewska Ewolucja (0,00 PLN)",
+  "projectDescriptionPl": "20 atomowych, w pełni weryfikowalnych zadań usprawniających CRM, ErrorDoctor, budżet kontekstu 4096, rozmowę głosową Live, samorozszerzalne narzędzia, Pamięć Króla FTS5, Forge Beacon, bezpieczeństwo i Strażnika Królestwa. Wszystkie wykonywane w trybie 0,00 PLN (FREE_LOCK) i trafiają do Poczekalni (Przed → Po).",
+  "tasks": [
+    {
+      "id": "future_01_crm_urgency",
+      "category": "crm",
+      "title": "Wykrywanie pilnych terminów w szkicach CRM",
+      "prompt": "ZADANIE: Wykrywanie pilnych terminów w szkicach CRM\nDodaj czystą funkcję pomocniczą wykrywającą polskie frazy pilności i terminów (np. 'pilne', 'do jutra', 'dziś do', 'deadline', daty DD.MM) w treści szkiców CRM oraz krótki opis priorytetu po polsku. Zachowaj 100% ES2019 i dopisz test w tests/kingJarvisUnification.test.ts.",
+      "targetFiles": ["src/lib/kingToolRegistry.ts"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_02_crm_rejection_summary",
+      "category": "crm",
+      "title": "Polskie podsumowanie reguł wyuczonych z odrzuceń crm_task",
+      "prompt": "ZADANIE: Polskie podsumowanie reguł z odrzuceń crm_task\nDodaj funkcję formatującą czytelne po polsku podsumowanie reguł wyuczonych z odrzuceń crm_task/social_plan_post (z liczbą odmów i procentem skuteczności). Zero anglicyzmów, 100% ES2019. Zweryfikuj testem w tests/kingJarvisUnification.test.ts.",
+      "targetFiles": ["src/lib/kingToolRegistry.ts"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_03_crm_draft_dedup",
+      "category": "crm",
+      "title": "Walidacja pustych i zduplikowanych szkiców crm_save_draft",
+      "prompt": "ZADANIE: Walidacja pustych i zduplikowanych szkiców CRM\nDodaj czystą funkcję wykrywającą puste, zbyt krótkie lub identyczne powtórzone szkice CRM (po normalizacji spacji i wielkości liter) przed zapisem, aby nie zaśmiecać historii. 100% ES2019 + test w tests/kingJarvisUnification.test.ts.",
+      "targetFiles": ["src/lib/kingToolRegistry.ts"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_04_errordoctor_4096",
+      "category": "resilience",
+      "title": "Diagnoza PL przepełnienia okna kontekstu 4096",
+      "prompt": "ZADANIE: Diagnoza po polsku dla błędu przepełnienia kontekstu 4096\nRozszerz errorDoctor.ts o rozpoznawanie komunikatów przekroczenia okna kontekstu (context length / token limit / exceeds 4096 / prompt too long) z jasnym polskim opisem i konkretną akcją naprawczą (skróć historię / włącz model chmurowy 0 zł). 100% ES2019 + test.",
+      "targetFiles": ["src/lib/errorDoctor.ts"],
+      "verifyTestFile": "tests/jarvisHyperWisdomAndErrorDoctor.test.ts"
+    },
+    {
+      "id": "future_05_errordoctor_429_retry",
+      "category": "resilience",
+      "title": "Diagnoza PL błędu HTTP 429 z czytelnym czasem Retry-After",
+      "prompt": "ZADANIE: Diagnoza HTTP 429 z czasem Retry-After po polsku\nUpewnij się, że errorDoctor.ts wyciąga liczbę sekund z nagłówka/treści błędu HTTP 429 (Retry-After) i zwraca spokojny komunikat po polsku („Chwilowa pauza limitu — ponowię za X s”) zamiast technicznej ściany tekstu. 100% ES2019 + test.",
+      "targetFiles": ["src/lib/errorDoctor.ts"],
+      "verifyTestFile": "tests/jarvisHyperWisdomAndErrorDoctor.test.ts"
+    },
+    {
+      "id": "future_06_errordoctor_redact_aq",
+      "category": "security",
+      "title": "Redakcja prefiksów kluczy AQ. i nvapi- w diagnozach ErrorDoctor",
+      "prompt": "ZADANIE: Redakcja prefiksów sekretów AQ. i nvapi- w ErrorDoctor\nWzmocnij sanityzację tekstów błędów w src/lib/errorDoctor.ts, aby maskowała również tokeny zaczynające się od AQ. (min. 20 znaków) oraz nvapi- zanim komunikat trafi do UI lub logu. Zero regex lookbehind (ES2019!). + test.",
+      "targetFiles": ["src/lib/errorDoctor.ts"],
+      "verifyTestFile": "tests/jarvisHyperWisdomAndErrorDoctor.test.ts"
+    },
+    {
+      "id": "future_07_context_polish_weights",
+      "category": "brain",
+      "title": "Dokładniejsza estymacja tokenów dla polszczyzny i bloków kodu",
+      "prompt": "ZADANIE: Dokładniejsza estymacja tokenów PL i kodu w kingContextBudget.ts\nDostrój licznik tokenów w src/lib/kingContextBudget.ts, aby lepiej ważył polskie znaki diakrytyczne oraz gęste bloki kodu (JSON/JS/TS), zmniejszając ryzyko przepełnienia okna 4096 w lokalnej Ollamie. 100% ES2019 + test.",
+      "targetFiles": ["src/lib/kingContextBudget.ts"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_08_context_tool_pairs",
+      "category": "brain",
+      "title": "Ochrona spójności par tool_call/tool przy silnej kompakcji",
+      "prompt": "ZADANIE: Ochrona par tool_call/tool przy ekstremalnej kompakcji\nDodaj test i upewnij się w src/lib/kingContextBudget.ts, że przy ciasnym budżecie (np. 600 tokenów) nigdy nie zostaje osierocona odpowiedź narzędzia bez pasującego wywołania tool_call ani na odwrót. 100% ES2019 + test.",
+      "targetFiles": ["src/lib/kingContextBudget.ts"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_09_voice_negation_guard",
+      "category": "voice",
+      "title": "Blokada fałszywych akcji głosowych przy przeczeniach",
+      "prompt": "ZADANIE: Blokada akcji głosowych przy przeczeniach („nie otwieraj…”)\nW live-voice/tools.mjs (`detectVoiceToolIntent`) dodaj lekką ochronę przed uruchamianiem narzędzi akcyjnych/utrwalających, gdy wypowiedź zaczyna się od wyraźnego przeczenia (np. 'nie dodawaj narzędzia', 'nie usuwaj pliku', 'nie wysyłaj maila', 'nie zapamiętuj'). Dopisz test w tests/jarvisFutureUnifiedLiveAndTools.test.ts.",
+      "targetFiles": ["live-voice/tools.mjs"],
+      "verifyTestFile": "tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+    },
+    {
+      "id": "future_10_voice_forge_eta",
+      "category": "voice",
+      "title": "Głosowe pytanie „kiedy skończy Forge?” i „ile zadań zostało?”",
+      "prompt": "ZADANIE: Synonimy głosowego pytania o ETA i liczbę zadań w Forge\nRozszerz regex dla `forge_beacon_now` w live-voice/tools.mjs o naturalne polskie pytania: 'kiedy skończy forge', 'ile zadań zostało w forge', 'jaki jest postęp forge', 'czy forge pracuje'. Zweryfikuj testem w tests/jarvisFutureUnifiedLiveAndTools.test.ts.",
+      "targetFiles": ["live-voice/tools.mjs"],
+      "verifyTestFile": "tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+    },
+    {
+      "id": "future_11_voice_free_engines_report",
+      "category": "voice",
+      "title": "Głosowy raport dostępnych darmowych silników (0,00 PLN)",
+      "prompt": "ZADANIE: Głosowy raport dostępnych darmowych silników 0 zł\nDodaj lekkie narzędzie odczytowe `free_engines_status` w live-voice/tools.mjs (np. 'jakie silniki masz gotowe', 'czy działa gemini i nvidia'), które bez ujawniania kluczy podaje wyłącznie nazwy skonfigurowanych dostawców 0 zł (GEMINI_API_KEY, NVIDIA_API_KEY, OLLAMA_URL). + test.",
+      "targetFiles": ["live-voice/tools.mjs"],
+      "verifyTestFile": "tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+    },
+    {
+      "id": "future_12_custom_tools_percent",
+      "category": "tools",
+      "title": "Obsługa operatora % we wzorach custom-tools-store",
+      "prompt": "ZADANIE: Obsługa znaku % w safeEvaluateMathFormula\nRozszerz `safeEvaluateMathFormula` w live-voice/custom-tools-store.mjs, aby zapis typu '23%' albo '10%' w bezpieczny sposób interpretowała jako '* 0.01' (np. 'netto * (1 + 23%)' -> 123 dla netto=100), bez użycia eval. Dopisz test w tests/jarvisFutureUnifiedLiveAndTools.test.ts.",
+      "targetFiles": ["live-voice/custom-tools-store.mjs"],
+      "verifyTestFile": "tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+    },
+    {
+      "id": "future_13_custom_tools_ssrf_redirect",
+      "category": "security",
+      "title": "Blokada przekierowań 3xx i podejrzanych hostów w http_json",
+      "prompt": "ZADANIE: Wzmocnienie ochrony SSRF dla przekierowań 3xx w http_json\nW live-voice/custom-tools-store.mjs upewnij się, że `redirect: \"manual\"` zwraca czytelny polski komunikat błędu dla statusów 301/302/307/308 oraz blokuje hosty zapisane notacją szesnastkową/dziesiętną IP (np. 2130706433, 0x7f000001). + test.",
+      "targetFiles": ["live-voice/custom-tools-store.mjs"],
+      "verifyTestFile": "tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+    },
+    {
+      "id": "future_14_memory_polish_fold",
+      "category": "memory",
+      "title": "Wyszukiwanie bez polskich znaków (żółw ↔ zolw) w Pamięci Króla",
+      "prompt": "ZADANIE: Normalizacja polskich znaków w wyszukiwaniu Pamięci Króla\nW electron/king-memory-vault.cjs dodaj lekką normalizację polskich znaków (ąęćłńóśźż → aeclnoszz) w indeksie/fallbacku wyszukiwania, aby zapytanie 'zolw' znajdowało 'żółw', a 'pamiec' znajdowało 'pamięć'. Zachowaj kompatybilność wsteczną i test w tests/kingJarvisUnification.test.ts.",
+      "targetFiles": ["electron/king-memory-vault.cjs"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_15_memory_grouped_export",
+      "category": "memory",
+      "title": "Pogrupowany eksport „Co o mnie wiesz?” w Pamięci Króla",
+      "prompt": "ZADANIE: Pogrupowany eksport pamięci wg warstwy (fakty, preferencje, procedury)\nDodaj funkcję eksportu czytelnego podsumowania po polsku w electron/king-memory-vault.cjs grupującego wpisy według warstwy/kategorii wraz ze źródłem i datą (zero sekretów). + test w tests/kingJarvisUnification.test.ts.",
+      "targetFiles": ["electron/king-memory-vault.cjs"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    },
+    {
+      "id": "future_16_bootguard_chunk_vs_net",
+      "category": "stability",
+      "title": "Rozróżnienie błędu sieci od brakującego chunka Vite po aktualizacji",
+      "prompt": "ZADANIE: Rozróżnienie błędu sieci od nieaktualnego chunka Vite\nW src/lib/screenBootGuard.ts dodaj precyzyjną klasyfikację komunikatu błędu ładowania ekranu (offline/timeout sieci vs 404/dynamically imported module po nowej kompilacji), aby sugerować właściwą akcję po polsku. 100% ES2019 + test.",
+      "targetFiles": ["src/lib/screenBootGuard.ts"],
+      "verifyTestFile": "tests/kingdomStage1BodyGuard.test.ts"
+    },
+    {
+      "id": "future_17_beacon_human_eta",
+      "category": "forge",
+      "title": "Ludzkie formatowanie krótkiego ETA w Forge Beacon",
+      "prompt": "ZADANIE: Czytelne formatowanie krótkiego ETA po polsku w forge/beacon.mjs\nDodaj/ulepsz formatowanie krótkiego czasu zakończenia w forge/beacon.mjs (np. <60s -> 'poniżej minuty', 60..3599s -> 'ok. X–Y min', >=3600s -> 'ok. X h Y min') zachowując pełną obsługę DST Europe/Warsaw i istniejące pola kontraktu JSON. + test.",
+      "targetFiles": ["forge/beacon.mjs"],
+      "verifyTestFile": "tests/forge247GuardianDressRehearsal.test.ts"
+    },
+    {
+      "id": "future_18_mission_display_multiline",
+      "category": "forge",
+      "title": "Obsługa wielowierszowych tagów i list w formatForgeMissionDisplay",
+      "prompt": "ZADANIE: Lepsze oczyszczanie prefiksów list i tagów w formatForgeMissionDisplay\nUlepsz src/lib/forgeMissionDisplay.ts, aby radził sobie z wielokrotnymi tagami '[...][...]' oraz punktami '- ' / '* ' na początku celu misji i nigdy nie zwracał pustego tytułu. 100% ES2019 + test.",
+      "targetFiles": ["src/lib/forgeMissionDisplay.ts"],
+      "verifyTestFile": "tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+    },
+    {
+      "id": "future_19_permissions_custom_tools",
+      "category": "security",
+      "title": "Spójna klasa ryzyka dla dynamicznych narzędzi custom_*",
+      "prompt": "ZADANIE: Spójna klasyfikacja ryzyka narzędzi custom_* w permissions.ts\nUpewnij się w src/lib/permissions.ts, że dynamiczne narzędzia zaczynające się od `custom_` mają jawną, spójną klasę ryzyka (odczyt/lokalnie odwracalne — nie trafiają przypadkowo jako nieznane krytyczne) oraz dodaj regresyjny test w tests/permissionsCompleteness.test.ts. 100% ES2019.",
+      "targetFiles": ["src/lib/permissions.ts"],
+      "verifyTestFile": "tests/permissionsCompleteness.test.ts"
+    },
+    {
+      "id": "future_20_guardian_disk_alert",
+      "category": "guardian",
+      "title": "Alert Strażnika Królestwa przy <10% wolnego miejsca na dyskach",
+      "prompt": "ZADANIE: Czytelny alert Strażnika Królestwa przy niskim wolnym miejscu (<10%)\nRozszerz scripts/kingdom-guardian-report.mjs o czystą funkcję oceny progów dysku (`<= 10%` wolnego miejsca -> ostrzeżenie po polsku z nazwą partycji i propozycją bezpiecznej archiwizacji, nigdy kasowania). + test w tests/kingJarvisUnification.test.ts.",
+      "targetFiles": ["scripts/kingdom-guardian-report.mjs"],
+      "verifyTestFile": "tests/kingJarvisUnification.test.ts"
+    }
+  ]
+}

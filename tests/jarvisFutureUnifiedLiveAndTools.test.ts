@@ -16,6 +16,7 @@ import {
 import { createCustomToolsStore, validatePublicHttpsUrl } from "../live-voice/custom-tools-store.mjs";
 import { cleanForSpokenPolish, streamVoiceLlm, resetVoiceLlmCooldowns } from "../live-voice/llm.mjs";
 import { createVoiceToolBridge, detectVoiceToolIntent } from "../live-voice/tools.mjs";
+import { formatForgeMissionDisplay } from "../src/lib/forgeMissionDisplay";
 import { store } from "../src/lib/store";
 
 const tmpFiles: string[] = [];
@@ -244,5 +245,41 @@ describe("Samorozszerzalne narzędzia + SSRF + Pamięć Króla w Live Voice", ()
   it("utrzymuje twardą blokadę budżetu 0,00 PLN", () => {
     expect(store.settings.freeMode).toBe(true);
     expect(store.settings.aiMonthlyBudgetUsd).toBe(0);
+  });
+});
+
+describe("Idealny Forge — czyste tytuły misji i Pakiet 20 Zadań Przyszłości", () => {
+  it("formatForgeMissionDisplay chowa wieloakapitowe prompty techniczne i wyodrębnia polski tytuł", () => {
+    const raw =
+      "[AUTONOMICZNE ULEPSZENIE 0,00 PLN — Kategoria: Odporność AI]\nZADANIE: Diagnoza HTTP 429 z Retry-After\nWYMAGANIE WYKONANIA: edit_file src/lib/errorDoctor.ts";
+    const out = formatForgeMissionDisplay(raw);
+    expect(out.hasTechnicalPrompt).toBe(true);
+    expect(out.titlePl).toBe("Diagnoza HTTP 429 z Retry-After");
+    expect(out.categoryPl).toBe("Odporność AI");
+    expect(out.technicalPrompt).toContain("edit_file");
+
+    const simple = formatForgeMissionDisplay("Napraw ikonę w pasku zadań");
+    expect(simple.hasTechnicalPrompt).toBe(false);
+    expect(simple.titlePl).toBe("Napraw ikonę w pasku zadań");
+  });
+
+  it("forge/missions-20-future-pack.json zawiera dokładnie 20 atomowych zadań z istniejącymi plikami i testami", () => {
+    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    const packPath = path.join(repoRoot, "forge", "missions-20-future-pack.json");
+    const pack = JSON.parse(fs.readFileSync(packPath, "utf8")) as {
+      tasks: Array<{ id: string; title: string; prompt: string; targetFiles: string[]; verifyTestFile: string }>;
+    };
+    expect(pack.tasks).toHaveLength(20);
+    const ids = new Set<string>();
+    for (const t of pack.tasks) {
+      expect(ids.has(t.id)).toBe(false);
+      ids.add(t.id);
+      expect(t.title.length).toBeGreaterThanOrEqual(8);
+      expect(t.targetFiles.length).toBeGreaterThanOrEqual(1);
+      for (const f of t.targetFiles) {
+        expect(fs.existsSync(path.join(repoRoot, f))).toBe(true);
+      }
+      expect(fs.existsSync(path.join(repoRoot, t.verifyTestFile))).toBe(true);
+    }
   });
 });

@@ -181,37 +181,60 @@ function upsertEnvFileKey(filePath, envName, newValue) {
   atomicWriteFile(filePath, nextLines.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
 }
 
+function enrichForgeProcessPath() {
+  const home = os.homedir();
+  const extra = [
+    path.join(home, ".npm-global", "bin"),
+    path.join(home, ".local", "bin"),
+    path.join(home, ".local", "ollama", "bin"),
+  ];
+  const parts = String(process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const dir of extra) {
+    if (!parts.includes(dir)) parts.unshift(dir);
+  }
+  process.env.PATH = parts.join(path.delimiter);
+}
+
 function loadDefaultJarvisEnvKeys() {
   const out = {};
   if (process.env.VITEST || process.env.FORGE_DISABLE_DOTENV === "1") return out;
-  const envPath = resolveDotenvPath();
-  try {
-    if (!fs.existsSync(envPath)) return out;
-    const raw = fs.readFileSync(envPath, "utf8");
-    const parsed = {};
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const eq = trimmed.indexOf("=");
-      if (eq <= 0) continue;
-      const k = trimmed.slice(0, eq).trim();
-      let v = trimmed.slice(eq + 1).trim();
-      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-        v = v.slice(1, -1).trim();
+  enrichForgeProcessPath();
+  const candidates = [
+    path.join(os.homedir(), ".gemini", ".env"),
+    resolveDotenvPath(),
+  ];
+  const parsed = {};
+  for (const envPath of candidates) {
+    try {
+      if (!fs.existsSync(envPath)) continue;
+      const raw = fs.readFileSync(envPath, "utf8");
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eq = trimmed.indexOf("=");
+        if (eq <= 0) continue;
+        const k = trimmed.slice(0, eq).trim().replace(/^export\s+/, "");
+        let v = trimmed.slice(eq + 1).trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+          v = v.slice(1, -1).trim();
+        }
+        if (v) parsed[k] = v;
       }
-      if (v) parsed[k] = v;
-    }
-    const nvKeys = parseNvidiaKeyPool(parsed);
-    if (nvKeys.length > 0) out.nvidia = nvKeys.join(",");
-    if (parsed.COHERE_API_KEY) out.cohere = parsed.COHERE_API_KEY;
-    if (parsed.CEREBRAS_API_KEY) out.cerebras = parsed.CEREBRAS_API_KEY;
-    if (parsed.MISTRAL_API_KEY) out.mistral = parsed.MISTRAL_API_KEY;
-    if (parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY) out.gemini = parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY;
-    if (parsed.GROQ_API_KEY) out.groq = parsed.GROQ_API_KEY;
-    if (parsed.OPENROUTER_API_KEY) out.openrouter = parsed.OPENROUTER_API_KEY;
-    if (parsed.SILICONFLOW_API_KEY) out.siliconflow = parsed.SILICONFLOW_API_KEY;
-    if (parsed.ANTHROPIC_API_KEY) out.anthropic = parsed.ANTHROPIC_API_KEY;
-  } catch { /* ignore unreadable dotenv */ }
+    } catch { /* ignore unreadable dotenv */ }
+  }
+  for (const [k, v] of Object.entries(parsed)) {
+    if (!process.env[k] && v) process.env[k] = v;
+  }
+  const nvKeys = parseNvidiaKeyPool(parsed);
+  if (nvKeys.length > 0) out.nvidia = nvKeys.join(",");
+  if (parsed.COHERE_API_KEY) out.cohere = parsed.COHERE_API_KEY;
+  if (parsed.CEREBRAS_API_KEY) out.cerebras = parsed.CEREBRAS_API_KEY;
+  if (parsed.MISTRAL_API_KEY) out.mistral = parsed.MISTRAL_API_KEY;
+  if (parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY) out.gemini = parsed.GEMINI_API_KEY || parsed.GOOGLE_API_KEY;
+  if (parsed.GROQ_API_KEY) out.groq = parsed.GROQ_API_KEY;
+  if (parsed.OPENROUTER_API_KEY) out.openrouter = parsed.OPENROUTER_API_KEY;
+  if (parsed.SILICONFLOW_API_KEY) out.siliconflow = parsed.SILICONFLOW_API_KEY;
+  if (parsed.ANTHROPIC_API_KEY) out.anthropic = parsed.ANTHROPIC_API_KEY;
   return out;
 }
 

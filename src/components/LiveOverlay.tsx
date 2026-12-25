@@ -2234,7 +2234,7 @@ export default function LiveOverlay({
             <span><strong>GPU/VRAM:</strong> {gpuLabelText}</span>
             <span><strong>Prędkość:</strong> {colabStatus.tokensPerSec ? `${colabStatus.tokensPerSec.toFixed(1)} tok/s` : activeEngineMeta?.latencyMs != null ? `RTT ${activeEngineMeta.latencyMs} ms` : "—"}</span>
             <span><strong>TTFT / TTFA:</strong> {ttftDisplay} / {ttfaDisplay}</span>
-            <span><strong>Mikrofon:</strong> {muted ? "Wyciszony" : "Aktywny"}</span>
+            <span><strong>Mikrofon:</strong> {muted ? "Wyciszony" : (state === "listening" || state === "speaking") ? "Aktywny" : state === "error" ? "Brak dostępu / błąd" : "Gotowość…"}</span>
             <span><strong>Rozmowa:</strong> {supervisor.mode === "PAUSED" ? "PAUZA" : supervisor.mode === "STOPPED" ? "STOP" : state}</span>
             <span><strong>Połączenie:</strong> {connLabel} ({readyEnginesCount}/{managedEngines.length} silników)</span>
             <span><strong>Saldo Colab:</strong> {colabBalanceText}</span>
@@ -3431,12 +3431,12 @@ export default function LiveOverlay({
                           : ""
                     }`}
                   >
-                    🧠 QWEN CORTEX · {dualCortex.qwenCortex.activeProfile} ({dualCortex.qwenCortex.gpuClass}) ·{" "}
-                    {dualCortex.qwenCortex.connectionState}
+                    🧠 QWEN CORTEX · {dualCortex.qwenCortex.activeProfile} ({dualCortex.qwenCortex.gpuClass === "UNSUPPORTED_GPU" ? "GPU lokalne <21 GB" : dualCortex.qwenCortex.gpuClass}) ·{" "}
+                    {dualCortex.qwenCortex.connectionState === "OFFLINE" ? "Wyłączony" : dualCortex.qwenCortex.connectionState}
                   </span>
                   <span className="muted" style={{ fontSize: 11 }}>
                     {cacheLabelMap[dualCortex.qwenCortex.cacheSource] || dualCortex.qwenCortex.cacheSource} ·{" "}
-                    {dualCortex.qwenCortex.hardwareVerificationStatus}
+                    {dualCortex.qwenCortex.hardwareVerificationStatus === "UNVERIFIED_NEEDS_LIVE_GPU" ? "Wymaga testu GPU" : dualCortex.qwenCortex.hardwareVerificationStatus}
                   </span>
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

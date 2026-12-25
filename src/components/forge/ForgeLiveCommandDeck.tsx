@@ -11,6 +11,7 @@ import type {
   ForgeRecentCommit,
   ForgeRunState,
 } from "../../lib/forgeClient";
+import { formatForgeMissionDisplay } from "../../lib/forgeMissionDisplay";
 
 const RADAR_STEPS: Array<{ id: string; label: string; phases: string[] }> = [
   { id: "analyze", label: "1. Analiza", phases: ["scouting", "planning", "queued"] },
@@ -117,7 +118,7 @@ export default function ForgeLiveCommandDeck({
   const liveDiffLabel = live?.liveDiffText
     ? `Na żywo w Worktree: ${live.title}`
     : activeRun && activeRun.modifiedFiles.length > 0
-      ? `Aktywna misja: ${activeRun.goal.slice(0, 60)}`
+      ? `Aktywna misja: ${formatForgeMissionDisplay(activeRun.goal).titlePl.slice(0, 68)}`
       : activeCommit
         ? `Ostatnio wdrożony commit ${activeCommit.shortSha}: ${activeCommit.subject}`
         : "Oczekiwanie na pierwsze zmiany";

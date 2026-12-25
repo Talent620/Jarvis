@@ -1,34 +1,33 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-25T03:17:57.866Z",
+  "generatedAt": "2026-12-25T03:36:58.775Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "4c2ec653a38e31a058520330d0f5fe9f2ff0b2a7",
-    "shortCommit": "4c2ec65",
-    "branch": "feat/krol-zjednoczenie",
+    "commit": "7274163e04d9d1aa6958193ba7f6de522b6b5430",
+    "shortCommit": "7274163",
+    "branch": "main",
     "dirty": true,
     "changes": [
-      "M electron/local-forge.cjs",
-      " M electron/local-live.cjs",
-      " M electron/main-env-vault.cjs",
-      " M electron/main.cjs",
-      " M live-voice/config.mjs",
-      " M live-voice/llm.mjs",
-      " M live-voice/server.mjs",
-      " M live-voice/tools.mjs",
+      "M forge/nonstop-autonomous-queue.mjs",
+      " M forge/server.mjs",
+      " M src/App.tsx",
       " M src/components/LiveOverlay.tsx",
-      " M src/lib/geminiCapabilities.ts",
-      " M src/lib/liveVoice.ts",
-      " M src/lib/navHierarchy.ts",
-      " M src/lib/selfCapabilityBuilder.ts",
-      "?? live-voice/custom-tools-store.mjs",
-      "?? project-memory/events/20261225T031757808Z-antigravity-jarvis-future-unified-live-tools-taskbar-github.json",
-      "?? scripts/jarvis-start.sh",
-      "?? scripts/sync-local-free-keys.mjs",
-      "?? tests/jarvisFutureUnifiedLiveAndTools.test.ts"
+      " M src/components/forge/ForgeContextualInspector.tsx",
+      " M src/components/forge/ForgeLiveCommandDeck.tsx",
+      " M src/components/forge/ForgeNavSidebar.tsx",
+      " M src/components/forge/ForgeOverviewClassicPanels.tsx",
+      " M src/lib/adaptiveLayout.ts",
+      " M src/main.tsx",
+      " M src/styles/adaptiveCommandCenter.css",
+      " M src/styles/forgeMatrixFoundry.css",
+      " M tests/jarvisFutureUnifiedLiveAndTools.test.ts",
+      "?? forge/missions-20-future-pack.json",
+      "?? project-memory/events/20261225T033658721Z-antigravity-jarvis-polish-ideal-forge-20-tasks.json",
+      "?? scripts/seed-forge-20-tasks.mjs",
+      "?? src/lib/forgeMissionDisplay.ts"
     ],
-    "worktreeFingerprint": "cb98afdc6a8ad0878b3a5acb16054b7a3cb9c8edf72492e447d9b5a8b00ab7e4"
+    "worktreeFingerprint": "7782f2c57e6f4949f07278b74fcb20a256065f970268febe919bb5898ad4b1fe"
   },
   "repository": {
     "status": "OK",
@@ -62,7 +61,7 @@
   "modules": [
     {
       "dir": "tests",
-      "files": 545
+      "files": 546
     },
     {
       "dir": "src/lib",
@@ -74,7 +73,7 @@
     },
     {
       "dir": "project-memory",
-      "files": 184
+      "files": 185
     },
     {
       "dir": "src/components",
@@ -94,7 +93,7 @@
     },
     {
       "dir": "scripts",
-      "files": 61
+      "files": 63
     },
     {
       "dir": "electron",
@@ -113,11 +112,11 @@
       "files": 30
     },
     {
-      "dir": "ios",
-      "files": 15
+      "dir": "live-voice",
+      "files": 16
     },
     {
-      "dir": "live-voice",
+      "dir": "ios",
       "files": 15
     },
     {
@@ -657,6 +656,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "7274163",
+      "date": "2026-12-25T04:18:06+01:00",
+      "subject": "feat(unified): Jarvis z Przyszłości — Zero-Leak Gemini Live WS, zero-silence failover, shared custom tools, launcher & 3-critic UI fixes"
+    },
+    {
       "hash": "4c2ec65",
       "date": "2026-12-25T03:48:22+01:00",
       "subject": "feat(krol): Etapa 0-7 unification foundation (lazyWithRetry x75, King Memory Vault SQLite FTS5, 4096 context budget, LOCALITY_BLOCKED, tool registry & CRM refusal learner, Kingdom Guardian)"
@@ -700,11 +704,6 @@
       "hash": "59aa633",
       "date": "2026-12-23T08:26:50+01:00",
       "subject": "chore(forge-24x7): Test usuwania pojedynczego wpisu [memory_and_search_09_e1]"
-    },
-    {
-      "hash": "b8ac8dc",
-      "date": "2026-12-23T05:29:49+01:00",
-      "subject": "chore(forge-24x7): Test wiedzy o ochronie USB 3.0 i /dev/shm [offline_engineering_knowledge_08_e1]"
     }
   ],
   "checks": {
@@ -718,7 +717,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 4c2ec65 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to 7274163 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -731,7 +730,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 4c2ec65 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to 7274163 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -745,7 +744,7 @@
         "tests": "Tests  38 failed | 4812 passed (4850)"
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 4c2ec65 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to 7274163 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -758,7 +757,7 @@
         "built": "built in 47.74s"
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 4c2ec65 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to 7274163 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -916,10 +915,18 @@
     ]
   },
   "events": {
-    "total": 147,
-    "valid": 147,
+    "total": 148,
+    "valid": 148,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261225T033658721Z-antigravity-jarvis-polish-ideal-forge-20-tasks.json",
+        "timestamp": "2026-12-25T03:36:58.721Z",
+        "agent": "antigravity",
+        "taskId": "jarvis-polish-ideal-forge-20-tasks",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Review Change Cards (Przed -> Po) in Forge Poczekalnia as the 20 atomic tasks complete."
+      },
       {
         "file": "project-memory/events/20261225T031757808Z-antigravity-jarvis-future-unified-live-tools-taskbar-github.json",
         "timestamp": "2026-12-25T03:17:57.808Z",
@@ -991,20 +998,12 @@
         "taskId": "jarvis-forge-8-matrix-foundry-harnesses-and-accounts",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Po kliknięciu Zaloguj OAuth na karcie Claude Code użytkownik dokończy sesję Anthropic w Chrome (4/5 silniki CLI i 7/8 kont już aktywne)."
-      },
-      {
-        "file": "project-memory/events/20261221T111613720Z-antigravity-jarvis-wiedza-drive-and-relentless-deep-research.json",
-        "timestamp": "2026-12-21T11:16:13.720Z",
-        "agent": "antigravity",
-        "taskId": "jarvis-wiedza-drive-and-relentless-deep-research",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Użytkownik może dodawać własne notatki .md/.txt lub Google Docs do folderu JARVIS_Wiedza (do ~3000 znaków na szybki RAG) oraz używać web_research z exhaustive:true."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261225T031757808Z-antigravity-jarvis-future-unified-live-tools-taskbar-github.json",
-    "text": "Launch Jarvis from the pinned taskbar icon; optionally address 1366x768 Split-View auto-collapse."
+    "from": "project-memory/events/20261225T033658721Z-antigravity-jarvis-polish-ideal-forge-20-tasks.json",
+    "text": "Review Change Cards (Przed -> Po) in Forge Poczekalnia as the 20 atomic tasks complete."
   },
   "decisions": [
     {
@@ -1139,5 +1138,5 @@
     }
   ],
   "failedAttempts": 9,
-  "integrity": "4d084925fdb75af3dd13d56160cd0a324ff4f329e1dd11c49ab2cda3e3b165b0"
+  "integrity": "62dce8608bfc1075f51437fa752c7f2321d56c716fad8e72f408a8f7f6aa3d8a"
 }

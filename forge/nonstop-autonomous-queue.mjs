@@ -1868,15 +1868,22 @@ export function createNonstopAutonomousQueue({
         }
         state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
       } else if (task.status === "SKIPPED_SAFE") {
-        state.consecutiveSkipped = Number(state.consecutiveSkipped || 0) + 1;
-        state.consecutiveFailures = Number(state.consecutiveFailures || 0) + 1;
-        if (state.consecutiveFailures >= maxConsecutiveFailures) {
-          state.queueState = "STOPPED_SAFE";
-          state.stoppedSafeAt = new Date().toISOString();
-          state.stoppedSafeReasonPl = `Zatrzymano bezpiecznie po ${state.consecutiveFailures} nieudanych zadaniach z rzędu — sprawdź przyczynę przed wznowieniem.`;
-          state.lastSummary = state.stoppedSafeReasonPl;
-        } else {
+        const isUserOrShutdownStop = /zatrzymane przez u[żz]ytkownika|przerwane przy zamykaniu|server shutdown|SIGTERM/i.test(
+          String(task.lastError || ""),
+        );
+        if (isUserOrShutdownStop) {
           state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
+        } else {
+          state.consecutiveSkipped = Number(state.consecutiveSkipped || 0) + 1;
+          state.consecutiveFailures = Number(state.consecutiveFailures || 0) + 1;
+          if (state.consecutiveFailures >= maxConsecutiveFailures) {
+            state.queueState = "STOPPED_SAFE";
+            state.stoppedSafeAt = new Date().toISOString();
+            state.stoppedSafeReasonPl = `Zatrzymano bezpiecznie po ${state.consecutiveFailures} nieudanych zadaniach z rzędu — sprawdź przyczynę przed wznowieniem.`;
+            state.lastSummary = state.stoppedSafeReasonPl;
+          } else {
+            state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
+          }
         }
       } else {
         state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";

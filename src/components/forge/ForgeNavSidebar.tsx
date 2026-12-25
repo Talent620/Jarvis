@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { ForgeRunState } from "../../lib/forgeClient";
+import { formatForgeMissionDisplay } from "../../lib/forgeMissionDisplay";
 import type { ForgeNavSection } from "./forgeTypes";
 
 export interface ForgeNavSidebarProps {
@@ -118,18 +119,21 @@ export default function ForgeNavSidebar({
         <div>
           <p className="smw-nav-group-label">Ostatnie misje</p>
           <div className="smw-quick-list">
-            {runs.slice(0, 4).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className="smw-quick-btn"
-                onClick={() => onSelectRun(r)}
-                title={r.goal}
-              >
-                <span className="smw-quick-btn-label">{r.goal}</span>
-                <span className="smw-nav-count">{r.progressPct}%</span>
-              </button>
-            ))}
+            {runs.slice(0, 4).map((r) => {
+              const md = formatForgeMissionDisplay(r.goal);
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  className="smw-quick-btn"
+                  onClick={() => onSelectRun(r)}
+                  title={md.titlePl}
+                >
+                  <span className="smw-quick-btn-label">{md.titlePl}</span>
+                  <span className="smw-nav-count">{r.progressPct}%</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

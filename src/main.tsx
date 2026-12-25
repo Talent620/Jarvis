@@ -64,6 +64,17 @@ if (isForgeStandalone && typeof document !== "undefined") {
   document.title = `JARVIS · ${standaloneModuleId}`;
 }
 window.addEventListener("hashchange", () => location.reload()); // przełączanie #neural / #forge / #module/* ⇄ klasyczny
+// Wycisz znany nieszkodliwy szum Chromium ResizeObserver podczas zmiany rozmiaru okna.
+window.addEventListener("error", (ev) => {
+  const msg = String(ev && ev.message ? ev.message : "");
+  if (
+    msg.indexOf("ResizeObserver loop completed with undelivered notifications") >= 0 ||
+    msg.indexOf("ResizeObserver loop limit exceeded") >= 0
+  ) {
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+  }
+});
 
 installSecretsVault(); // szyfrowanie kluczy w spoczynku (no-op, gdy wyłączone)
 ensureOwnerDefaultAutonomy(); // pełna autonomia właściciela UNRESTRICTED + optymalne ustawienia zakładka po zakładce

@@ -4935,23 +4935,6 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={store.settings.unfilteredLocal ? "chip chip-uncensored on" : "chip chip-uncensored"}
-              onClick={() => {
-                const next = !store.settings.unfilteredLocal;
-                if (next) {
-                  const res = enableOneClickUnfilteredFreeMode();
-                  toast(res.message);
-                } else {
-                  store.setSettings({ unfilteredLocal: false });
-                  toast("🔒 Tryb 18+ WYŁ — przywrócono domyślny routing.");
-                }
-              }}
-              title="Tryb kreatywny 18+ bez cenzury (1 klik: wybiera najlepszy darmowy model bez cenzury)"
-            >
-              {store.settings.unfilteredLocal ? "🔓 18+ WŁ" : "🔓 18+"}
-            </button>
-            <button
-              type="button"
               className={privateChat ? "chip on" : "chip"}
               data-testid="chat-incognito-toggle"
               onClick={togglePrivateChat}
@@ -4964,9 +4947,9 @@ export default function App() {
               className={showFreeModelsMenu ? "chip on" : "chip"}
               data-testid="chat-free-models-btn"
               onClick={() => setShowFreeModelsMenu((v) => !v)}
-              title="Wybierz dowolny model NSFW 0 cenzury lub darmowy (0,00 PLN)"
+              title="Wybierz dowolny darmowy model (0,00 PLN) — w tym modele lokalne"
             >
-              🔓 Modele NSFW / Darmowe {showFreeModelsMenu ? "▴" : "▾"}
+              ⚡ Darmowe modele (0 zł) {showFreeModelsMenu ? "▴" : "▾"}
             </button>
             <button
               type="button"

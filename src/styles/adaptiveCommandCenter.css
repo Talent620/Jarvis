@@ -1569,7 +1569,7 @@ body[data-acc-density="spacious"] .acc-panel-body { padding: 16px; }
 
 @media (max-height: 840px) and (min-width: 1120px) {
   .aether-living-stage {
-    max-height: 176px;
+    max-height: 150px;
   }
   .avatar-stage-wrap {
     margin: 2px auto;
@@ -1578,6 +1578,18 @@ body[data-acc-density="spacious"] .acc-panel-body { padding: 16px; }
   .acc-pipeline {
     margin: 2px 0 4px;
     padding: 4px 8px;
+  }
+  .acc-bottom-drawer {
+    max-height: 160px;
+  }
+  .horizon-main {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .acc-cmd-strip,
+  .acc-quick-actions {
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
 }
 

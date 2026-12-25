@@ -13,6 +13,7 @@ import type {
 } from "../../lib/forgeClient";
 import type { ForgeTraceBundle, GenomeRuleRecord } from "../../lib/omni/omniClient";
 import { computeDiffStats } from "./DiffSyntaxView";
+import { formatForgeMissionDisplay } from "../../lib/forgeMissionDisplay";
 import {
   DIFFICULTY_LABEL,
   formatDurationLimit,
@@ -96,7 +97,29 @@ export default function ForgeContextualInspector({
             </p>
           ) : (
             <>
-              <div style={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.4 }}>{activeRun.goal}</div>
+              {(() => {
+                const md = formatForgeMissionDisplay(activeRun.goal);
+                return (
+                  <div>
+                    {md.categoryPl && (
+                      <div style={{ fontSize: 10.5, opacity: 0.78, marginBottom: 3, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                        {md.categoryPl}
+                      </div>
+                    )}
+                    <div style={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.4 }}>{md.titlePl}</div>
+                    {md.hasTechnicalPrompt && (
+                      <details style={{ marginTop: 6 }}>
+                        <summary style={{ cursor: "pointer", fontSize: 11.5, opacity: 0.8 }}>
+                          Pokaż instrukcję techniczną dla modelu
+                        </summary>
+                        <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, maxHeight: 180, overflowY: "auto", marginTop: 6, opacity: 0.85 }}>
+                          {md.technicalPrompt}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
+                );
+              })()}
               {runStatus && <span className={runStatus.badgeClass}>{runStatus.code} · {runStatus.labelPl}</span>}
               <div className="smw-kv-row">
                 <span className="smw-kv-key">Postęp</span>

@@ -2,6 +2,7 @@
 // Zachowuje wszystkie data-testid, aria-label i klasy CSS bez zmian. 100% ES2019 safe.
 
 import { Pause, Play, Square } from "lucide-react";
+import { formatForgeMissionDisplay } from "../../lib/forgeMissionDisplay";
 import type {
   ApexRouterMode,
   ForgeAccountInfo,
@@ -1123,7 +1124,24 @@ export default function ForgeOverviewClassicPanels(props: ForgeOverviewClassicPa
           <div className="forge-row-between">
             <div>
               <div className="ots-zone-kicker">AKTYWNA MISJA</div>
-              <div className="forge-goal-title">{activeRun.goal}</div>
+              {(() => {
+                const md = formatForgeMissionDisplay(activeRun.goal);
+                return (
+                  <>
+                    <div className="forge-goal-title">{md.titlePl}</div>
+                    {md.hasTechnicalPrompt && (
+                      <details style={{ marginTop: 4 }}>
+                        <summary style={{ cursor: "pointer", fontSize: 11.5, opacity: 0.78 }}>
+                          Pokaż instrukcję techniczną dla modelu
+                        </summary>
+                        <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, maxHeight: 180, overflowY: "auto", marginTop: 6, opacity: 0.85 }}>
+                          {md.technicalPrompt}
+                        </pre>
+                      </details>
+                    )}
+                  </>
+                );
+              })()}
             </div>
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               {activeBusy && (
