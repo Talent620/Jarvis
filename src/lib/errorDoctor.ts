@@ -165,19 +165,19 @@ export function diagnoseError(rawError: unknown, ctx: DiagnoseContext = {}): Err
     };
   }
 
-  // 1) Tryb prywatny on-device blokujący sieć
-  if (/tryb on-device jest w[łl][aą]czony|ondeviceonly|brak modelu lokalnego/i.test(raw)) {
+  // 1) Tryb prywatny on-device / LOCALITY_BLOCKED blokujący sieć
+  if (/tryb on-device jest w[łl][aą]czony|ondeviceonly|brak modelu lokalnego|locality_blocked/i.test(raw)) {
     return {
       code: "ai_on_device_blocked",
       severity: "warning",
-      title: "Tryb On-Device (100% lokalny) blokuje wyjście do sieci",
+      title: "Tryb „Tylko mój komputer” (LOCALITY_BLOCKED) blokuje wyjście do chmury",
       cause: clean,
-      solution: "Uruchom lokalną Ollamę / WebLLM, aby działać w 100% offline, albo wyłącz blokadę On-Device jednym kliknięciem.",
+      solution: "Uruchom lokalną Ollamę (127.0.0.1:11434), aby działać w 100% lokalnie, albo przełącz tryb na „Za darmo (0 zł)”.",
       steps: [
         "Jeśli chcesz zachować pełny tryb offline — włącz serwer Ollama (http://127.0.0.1:11434) lub WebLLM w ⚙ → AI.",
-        "Jeśli potrzebujesz teraz narzędzi internetowych lub chmury — kliknij „Wyłącz blokadę On-Device”.",
+        "Jeśli potrzebujesz teraz narzędzi internetowych lub chmury — kliknij „Wyłącz blokadę On-Device” albo przełącz tryb na „Za darmo (0 zł)”.",
       ],
-      agentRecoveryHint: "Narzędzie sieciowe jest zablokowane przez tryb onDeviceOnly. Użyj narzędzi lokalnych (notatki, zadania, kalkulatory, pamięć) albo poinformuj użytkownika o przełączniku On-Device.",
+      agentRecoveryHint: "Narzędzie sieciowe lub model chmurowy jest zablokowany przez LOCALITY_BLOCKED / tryb onDeviceOnly. Użyj narzędzi lokalnych (notatki, zadania, kalkulatory, pamięć) albo poinformuj użytkownika o przełączniku „Tylko mój komputer” / „Za darmo (0 zł)”.",
       actions: [
         ...(desktopEnv ? [{ id: "start_local_ollama" as const, label: "Uruchom lokalną Ollamę", icon: "🦙", primary: true }] : []),
         { id: "disable_on_device", label: "Wyłącz blokadę On-Device", icon: "🌐", primary: !desktopEnv },

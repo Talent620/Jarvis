@@ -1,24 +1,34 @@
 {
   "schemaVersion": 1,
   "generatedBy": "scripts/sync-project-state.mjs",
-  "generatedAt": "2026-12-25T02:37:27.165Z",
+  "generatedAt": "2026-12-25T02:48:06.340Z",
   "notice": "PLIK GENEROWANY — nie edytuj ręcznie. Odśwież: npm run memory:sync",
   "git": {
-    "commit": "3081c7808d38a30657a6f27bcbad7ba49becbd4f",
-    "shortCommit": "3081c78",
-    "branch": "feat/forge-beacon",
+    "commit": "c0de4c4f96d04cbc9a7715d8612d045659c80fd1",
+    "shortCommit": "c0de4c4",
+    "branch": "feat/krol-zjednoczenie",
     "dirty": true,
     "changes": [
-      "M .agents/hooks/stop-secret-scan.mjs",
-      " M electron/ghost-overlay.cjs",
-      " M src/components/ForgeWorkspace.tsx",
-      " M src/styles/forgeSovereign.css",
-      " M tests/forge247GuardianDressRehearsal.test.ts",
-      "?? project-memory/events/20261225T023727106Z-antigravity-forge-beacon.json",
-      "?? src/components/forge/ForgeOverviewClassicPanels.tsx",
-      "?? src/components/forge/useForgeBeaconAndChanges.ts"
+      "M src/App.tsx",
+      " M src/lib/brain.ts",
+      " M src/lib/errorDoctor.ts",
+      "?? electron/king-memory-vault.cjs",
+      "?? forge/kingdom-missions-pack-2026.json",
+      "?? project-memory/decisions/ADR-0026-jedna-pamiec-krola-sqlite-fts5.md",
+      "?? project-memory/events/20261225T024806286Z-antigravity-krol-zjednoczenie.json",
+      "?? scripts/archive-kingdom-copies.mjs",
+      "?? scripts/kingdom-diagnostics.mjs",
+      "?? scripts/kingdom-guardian-report.mjs",
+      "?? scripts/propose-jarvis-bin-unification.mjs",
+      "?? src/lib/kingBrainRouterBridge.ts",
+      "?? src/lib/kingContextBudget.ts",
+      "?? src/lib/kingMemoryBridge.ts",
+      "?? src/lib/kingToolRegistry.ts",
+      "?? src/lib/screenBootGuard.ts",
+      "?? tests/kingJarvisUnification.test.ts",
+      "?? tests/kingdomStage1BodyGuard.test.ts"
     ],
-    "worktreeFingerprint": "77729cfea77f7e0aea7320cdaa25d7fdecb25252739b8a71e8ad702458f991a0"
+    "worktreeFingerprint": "371728aa51f1740dc2e046aa40cbd3bc8bef15d70e34ab69b8fa3aa7d663a373"
   },
   "repository": {
     "status": "OK",
@@ -64,11 +74,11 @@
     },
     {
       "dir": "project-memory",
-      "files": 181
+      "files": 182
     },
     {
       "dir": "src/components",
-      "files": 154
+      "files": 156
     },
     {
       "dir": "skills",
@@ -647,6 +657,11 @@
   ],
   "recentCommits": [
     {
+      "hash": "c0de4c4",
+      "date": "2026-12-25T03:37:39+01:00",
+      "subject": "feat(forge-beacon): GhostOverlay Beacon, Stop memory hook, ForgeWorkspace decomposition, DST/injection tests & mobile CSS fix"
+    },
+    {
       "hash": "3081c78",
       "date": "2026-12-25T03:11:17+01:00",
       "subject": "feat(forge-247): Beacon, quota engine SQLite WAL, reliable autonomy, Guardian 3-layer & 10 missions pack"
@@ -690,11 +705,6 @@
       "hash": "b79d67d",
       "date": "2026-12-22T19:35:51+01:00",
       "subject": "chore(forge-24x7): Test normalizeData dla null/złych typów [code_hygiene_types_02_e1]"
-    },
-    {
-      "hash": "45299cd",
-      "date": "2026-12-22T19:05:02+01:00",
-      "subject": "chore(forge-24x7): Test maskowania kluczy Cohere i Mistral [security_redaction_02_e1]"
     }
   ],
   "checks": {
@@ -708,7 +718,7 @@
         "result": "Skan sekretów: czysto."
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to c0de4c4 — kod się różni",
       "reportPath": "project-memory/reports/secret-scan.json"
     },
     "lint": {
@@ -721,7 +731,7 @@
         "problems": null
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to c0de4c4 — kod się różni",
       "reportPath": "project-memory/reports/lint.json"
     },
     "test": {
@@ -735,7 +745,7 @@
         "tests": "Tests  38 failed | 4812 passed (4850)"
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to c0de4c4 — kod się różni",
       "reportPath": "project-memory/reports/test.json"
     },
     "build": {
@@ -748,7 +758,7 @@
         "built": "built in 47.74s"
       },
       "status": "STALE",
-      "reason": "raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni",
+      "reason": "raport z commita 0e99ab5, HEAD to c0de4c4 — kod się różni",
       "reportPath": "project-memory/reports/build.json"
     }
   },
@@ -906,10 +916,18 @@
     ]
   },
   "events": {
-    "total": 145,
-    "valid": 145,
+    "total": 146,
+    "valid": 146,
     "invalid": [],
     "recent": [
+      {
+        "file": "project-memory/events/20261225T024806286Z-antigravity-krol-zjednoczenie.json",
+        "timestamp": "2026-12-25T02:48:06.286Z",
+        "agent": "antigravity",
+        "taskId": "krol-zjednoczenie",
+        "endCommit": "UNCOMMITTED",
+        "nextStep": "Decyzja właściciela: scalenie feat/krol-zjednoczenie, kolizja ~/.local/bin/jarvis (OpenJarvis), dysk docelowy dla archiwów tar.gz+sha256 i zwolnienie miejsca na /mnt/ai_space (96%)."
+      },
       {
         "file": "project-memory/events/20261225T023727106Z-antigravity-forge-beacon.json",
         "timestamp": "2026-12-25T02:37:27.106Z",
@@ -981,20 +999,12 @@
         "taskId": "obsidian-sovereign-luxury-4-0-full-studio-suite",
         "endCommit": "UNCOMMITTED",
         "nextStep": "Gotowe do pełnej pracy na żywo oraz dalszej rozbudowy na nowym PC (i5-6600K + GTX 1050 Ti 4 GB)."
-      },
-      {
-        "file": "project-memory/events/20261221T015632748Z-antigravity-obsidian-sovereign-luxury-3-5-wow-ui.json",
-        "timestamp": "2026-12-21T01:56:32.748Z",
-        "agent": "antigravity",
-        "taskId": "obsidian-sovereign-luxury-3-5-wow-ui",
-        "endCommit": "UNCOMMITTED",
-        "nextStep": "Gotowe do codziennej pracy oraz pokazu Live WOW na nowym PC."
       }
     ]
   },
   "nextRecommendedStep": {
-    "from": "project-memory/events/20261225T023727106Z-antigravity-forge-beacon.json",
-    "text": "Decyzja właściciela o scaleniu feat/forge-beacon oraz aktualizacja agy 1.5.0 -> 1.6.0+ (agy usage --json)."
+    "from": "project-memory/events/20261225T024806286Z-antigravity-krol-zjednoczenie.json",
+    "text": "Decyzja właściciela: scalenie feat/krol-zjednoczenie, kolizja ~/.local/bin/jarvis (OpenJarvis), dysk docelowy dla archiwów tar.gz+sha256 i zwolnienie miejsca na /mnt/ai_space (96%)."
   },
   "decisions": [
     {
@@ -1121,8 +1131,13 @@
       "file": "project-memory/decisions/ADR-0025-e2e-smoke-browser-operator-choice.md",
       "title": "ADR-0025: Misja M10 — Wybór narzędzia do nocnych testów dymnych UI (bez nowych zależności)",
       "status": "Accepted"
+    },
+    {
+      "file": "project-memory/decisions/ADR-0026-jedna-pamiec-krola-sqlite-fts5.md",
+      "title": "ADR-0026: Jedna Pamięć Króla (SQLite WAL + FTS5, migracja kopiująca)",
+      "status": "Accepted (gałąź `feat/krol-zjednoczenie`)"
     }
   ],
   "failedAttempts": 9,
-  "integrity": "157e9432830981606782b7885dc0289c371ae5c17f416f87b7d93740aa4a043b"
+  "integrity": "7ccca3b732161c8730f22c3fd5948ddb319b4496557cc0f9e3651821b9f64053"
 }

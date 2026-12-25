@@ -1,0 +1,63 @@
+[
+  {
+    "title": "K1 · Przepięcie coreMemory na Jedną Pamięć Króla",
+    "descriptionPl": "Stopniowe podłączenie src/lib/coreMemory.ts jako widoku kingMemoryBridge bez zmiany publicznych eksportów i bez kasowania danych.",
+    "targetFiles": ["src/lib/coreMemory.ts", "src/lib/kingMemoryBridge.ts"],
+    "verifyTestFile": "tests/kingJarvisUnification.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Zachowaj wszystkie publiczne sygnatury coreMemory.ts i podepnij projekcję z kingMemoryBridge", "kind": "module" },
+      { "titlePl": "Dopisz test braku utraty wpisów forever i prywatności local_only", "kind": "test_contract" }
+    ]
+  },
+  {
+    "title": "K2 · Przepięcie episodic/procedure/bossMemory na adaptery",
+    "descriptionPl": "Ujednolicenie odczytu i zapisu epizodów, procedur i preferencji szefa z Jednej Pamięci Króla.",
+    "targetFiles": ["src/lib/episodicMemory.ts", "src/lib/procedureMemory.ts", "src/lib/bossMemory.ts"],
+    "verifyTestFile": "tests/kingJarvisUnification.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Dodaj bezpieczny fallback na błąd IndexedDB przez safeReadBrowserMemorySnapshot", "kind": "module" }
+    ]
+  },
+  {
+    "title": "K3 · Podpięcie kingContextBudget do pętli askJarvis",
+    "descriptionPl": "Automatyczne kompaktowanie historii do okna modelu lokalnego 4096 tokenów bez rozdzielania par tool_call/tool_result.",
+    "targetFiles": ["src/lib/kingContextBudget.ts", "src/lib/brain.ts"],
+    "verifyTestFile": "tests/brainFailover.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Użyj compactMessagesToContextWindow dla modeli z oknem <= 4096", "kind": "module" }
+    ]
+  },
+  {
+    "title": "K4 · Panel propozycji reguł CRM z odmów",
+    "descriptionPl": "Wyświetlenie propozycji reguł z proposeRulesFromRefusals (np. crm_task, social_plan_post) wyłącznie do akceptacji właściciela.",
+    "targetFiles": ["src/lib/kingToolRegistry.ts"],
+    "verifyTestFile": "tests/kingJarvisUnification.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Każda propozycja reguły ma requiresOwnerApproval: true i mierzony spadek odrzuceń", "kind": "test_contract" }
+    ]
+  },
+  {
+    "title": "K5 · Weryfikacja efektu akcji pulpitu i przeglądarki",
+    "descriptionPl": "Wymaganie potwierdzenia efektu (verifyEffectAfterAttempt) dla browser_click i desktop_windows zamiast cichego sukcesu.",
+    "targetFiles": ["electron/browser-operator.cjs", "src/lib/kingToolRegistry.ts"],
+    "verifyTestFile": "tests/kingJarvisUnification.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Zwracaj UNVERIFIED_EFFECT gdy brak potwierdzenia zmiany DOM/okna", "kind": "module" }
+    ]
+  },
+  {
+    "title": "K6 · Spójna rozmowa między głosem, czatem i Telegramem",
+    "descriptionPl": "Przekazywanie ostatniego wątku liveThread do Telegrama i nakładki za jawnym przełącznikiem prywatności.",
+    "targetFiles": ["src/lib/liveThread.ts", "electron/telegram-bridge.cjs"],
+    "verifyTestFile": "tests/forgeMorningReport.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Domyślnie wyłączona synchronizacja opt-in oraz redakcja ścieżek/sekretów", "kind": "test_contract" }
+    ]
+  }
+]

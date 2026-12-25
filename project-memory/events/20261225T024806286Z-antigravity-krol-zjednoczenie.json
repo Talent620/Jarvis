@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-25T02:48:06.286Z",
+  "taskId": "krol-zjednoczenie",
+  "agent": "antigravity",
+  "branch": "feat/krol-zjednoczenie",
+  "startCommit": "c0de4c4f96d04cbc9a7715d8612d045659c80fd1",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Zjednoczenie Królestwa (Etapy 0–7): mapa_krolestwa.md (0 treści prywatnych), 75/75 lazy->lazyWithRetry w App.tsx + screenBootGuard.ts, king-memory-vault.cjs (5 warstw SQLite WAL+FTS5, migracja kopiująca) + ADR-0026 + kingMemoryBridge.ts, kingContextBudget.ts (okno 4096), naprawa solo fast-retry w brain.ts, LOCALITY_BLOCKED w errorDoctor.ts, kingToolRegistry.ts (rejestr + uczenie z odmów CRM + weryfikacja efektu), kingdom-guardian-report.mjs (wykrył /mnt/ai_space 96%), paczka misji K1-K6 i planer archiwum dry-run.",
+  "changedFiles": [
+    "electron/king-memory-vault.cjs",
+    "forge/kingdom-missions-pack-2026.json",
+    "project-memory/decisions/ADR-0026-jedna-pamiec-krola-sqlite-fts5.md",
+    "rc/App.tsx",
+    "scripts/archive-kingdom-copies.mjs",
+    "scripts/kingdom-diagnostics.mjs",
+    "scripts/kingdom-guardian-report.mjs",
+    "scripts/propose-jarvis-bin-unification.mjs",
+    "src/lib/brain.ts",
+    "src/lib/errorDoctor.ts",
+    "src/lib/kingBrainRouterBridge.ts",
+    "src/lib/kingContextBudget.ts",
+    "src/lib/kingMemoryBridge.ts",
+    "src/lib/kingToolRegistry.ts",
+    "src/lib/screenBootGuard.ts",
+    "tests/kingJarvisUnification.test.ts",
+    "tests/kingdomStage1BodyGuard.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npx vitest run tests/kingJarvisUnification.test.ts tests/kingdomStage1BodyGuard.test.ts",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Decyzja właściciela: scalenie feat/krol-zjednoczenie, kolizja ~/.local/bin/jarvis (OpenJarvis), dysk docelowy dla archiwów tar.gz+sha256 i zwolnienie miejsca na /mnt/ai_space (96%).",
+  "relatedDecisions": [
+    "ADR-0026"
+  ],
+  "redactions": 0
+}

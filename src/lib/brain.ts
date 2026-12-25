@@ -1807,9 +1807,19 @@ async function askJarvisUnguarded(
           attemptWon = true;
         } catch (firstErr) {
           const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          const hasRealNextFailover =
+            j < keys.length - 1 ||
+            order.slice(i + 1).some((cand) => {
+              if (cand.provider === "openrouter") {
+                return Boolean(store.settings.keys?.openrouter?.trim());
+              }
+              if (cand.provider === "ollama") return Boolean(store.settings.ollamaUrl?.trim());
+              if (cand.provider === "webllm") return Boolean(store.settings.webllmEnabled);
+              return true;
+            });
           // Autonomiczna 1-razowa próba w trybie szybkim (kompaktowy prompt bez ciężkich narzędzi),
-          // gdy jedyny/ostatni mózg przekroczył czas oczekiwania na ciężkim prompcie.
-          if (!hasFailover && !useCompactLocal && !opts?.signal?.aborted && isStallOrTimeoutError(firstMsg)) {
+          // gdy jedyny realnie skonfigurowany mózg przekroczył czas oczekiwania na ciężkim prompcie.
+          if (!hasRealNextFailover && !useCompactLocal && !opts?.signal?.aborted && isStallOrTimeoutError(firstMsg)) {
             try { attemptCtrl.abort(); } catch { /* ignore */ }
             wd.cancel();
             if (slowHintTimer) clearTimeout(slowHintTimer);
