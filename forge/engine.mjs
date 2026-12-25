@@ -13,7 +13,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { assertSafeRepoFile, assertSafeRepoTarget, atomicWriteFile, insideRoot, redactDeep, scanSecretsInText, wrapUntrustedRepoData } from "./security.mjs";
+import { assertSafeRepoFile, assertSafeRepoTarget, atomicWriteFile, insideRoot, redactDeep, scanSecretsInText, shortHash, touchesImmutableSecurityPath, wrapUntrustedRepoData } from "./security.mjs";
 import { analyzeChangeImpact, buildRepoMap } from "./repo-intel.mjs";
 import { createForgeWorkspace, extractErrorSignature, FORGE_TOOL_SCHEMAS, isTestFilePath, normalizeToolInvocation } from "./workspace.mjs";
 import { createExperienceMemory } from "./memory.mjs";
@@ -140,6 +140,131 @@ export function condenseWorkingMessages(messages, { maxChars = 24_000, goal = ""
   };
 
   return [...head, condensedNote, ...tail];
+}
+
+// ============================================================================
+// PROJECT OMEGA 2147: Phoenix Protocol + Selective AI Council + RAM-Guarded PoW
+// ============================================================================
+
+const MUTATING_TOOLS_SET = new Set(["write_file", "edit_file", "delete_file", "move_file"]);
+const UI_FILE_RE = /(?:^|\/)(?:src\/components\/|src\/styles\/).+|\.(?:tsx|jsx|css|scss|html)$/i;
+
+/** Odczytaj realnie dostępny RAM z `/proc/meminfo` (Linux) w MB — dla RAM Guard 3.8 GiB. */
+export function readAvailableSystemRamMb() {
+  try {
+    if (!fs.existsSync("/proc/meminfo")) return null;
+    const raw = fs.readFileSync("/proc/meminfo", "utf8");
+    const m = raw.match(/^MemAvailable:\s+(\d+)\s+kB/m);
+    return m ? Math.floor(Number(m[1]) / 1024) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Selektywny AI Council (na żądanie): uruchamia wielomodelową naradę wyłącznie
+ * gdy złożoność lub ryzyko bezpieczeństwa uzasadnia koszt tokenów.
+ */
+export function shouldInvokeSelectiveCouncil({
+  difficultyScore = 0,
+  intentId = "",
+  explicitCouncilRequested = false,
+  touchedSecurityFiles = false,
+} = {}) {
+  if (explicitCouncilRequested === true) return { invoke: true, reason: "explicit_request" };
+  if (touchedSecurityFiles === true) return { invoke: true, reason: "security_sensitive_files" };
+  if (String(intentId || "") === "security_audit") return { invoke: true, reason: "security_audit_intent" };
+  if (Number(difficultyScore) >= 75) return { invoke: true, reason: "high_difficulty_score" };
+  return { invoke: false, reason: "standard_task_single_reviewer_sufficient" };
+}
+
+/**
+ * Phoenix Protocol: bezstratna normalizacja historii wiadomości przy zmianie protokołu
+ * modelu w locie (OpenAI <-> Gemini <-> Anthropic) bez utraty par toolCall -> toolResult.
+ */
+export function normalizeMessagesForProtocolSwitch(messages = [], targetProtocol = "openai") {
+  const list = Array.isArray(messages) ? messages : [];
+  const validToolIds = new Set();
+  const normalized = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const m = list[i];
+    if (!m || typeof m !== "object") continue;
+    if (m.role === "assistant") {
+      const tcs = Array.isArray(m.toolCalls) ? m.toolCalls.map((tc, idx) => {
+        const safeId = String(tc?.id || `phx_${i}_${idx + 1}`).replace(/[^A-Za-z0-9_-]/g, "_");
+        validToolIds.add(safeId);
+        return {
+          id: safeId,
+          name: String(tc?.name || "tool"),
+          arguments: tc?.arguments && typeof tc.arguments === "object" ? tc.arguments : {},
+        };
+      }) : [];
+      normalized.push({
+        role: "assistant",
+        content: String(m.content || ""),
+        ...(tcs.length ? { toolCalls: tcs } : {}),
+      });
+    } else if (m.role === "tool") {
+      const rawId = String(m.toolCallId || "").replace(/[^A-Za-z0-9_-]/g, "_");
+      if (targetProtocol === "openai" || targetProtocol === "anthropic") {
+        if (!rawId || !validToolIds.has(rawId)) {
+          // Przekształć osierocony wynik narzędzia w zwykły kontekst użytkownika, by uniknąć HTTP 400
+          normalized.push({
+            role: "user",
+            content: `[Wynik wcześniejszego narzędzia ${m.toolName || "tool"}]: ${String(m.content || "")}`,
+          });
+          continue;
+        }
+      }
+      normalized.push({
+        role: "tool",
+        toolCallId: rawId || `phx_orphan_${i}`,
+        toolName: String(m.toolName || "tool"),
+        content: String(m.content || ""),
+      });
+    } else {
+      normalized.push({
+        role: m.role === "system" ? "system" : "user",
+        content: String(m.content || ""),
+      });
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Rejestr idempotencji Phoenix Protocol: chroni przed powtarzaniem już zatwierdzonych
+ * operacji mutujących (zapis/edycja/usunięcie pliku lub git commit) po `429`/restarcie/hot-swap.
+ */
+export function createPhoenixIdempotencyLedger(initial = {}) {
+  const entries = initial && typeof initial === "object" ? { ...initial } : {};
+  const computeKey = (toolName, args = {}) => {
+    if (!MUTATING_TOOLS_SET.has(toolName)) {
+      if (toolName === "run_command" && String(args?.command || "") === "git" && Array.isArray(args?.args) && args.args[0] === "commit") {
+        return `git_commit:${shortHash(JSON.stringify(args.args), 12)}`;
+      }
+      return null;
+    }
+    const target = String(args?.path || args?.from_path || args?.to_path || "");
+    const payloadHash = shortHash(JSON.stringify(args), 14);
+    return `${toolName}:${target}:${payloadHash}`;
+  };
+  return {
+    computeKey,
+    hasExecuted: (key) => Boolean(key && entries[key] && entries[key].ok),
+    getEntry: (key) => (key ? entries[key] || null : null),
+    record: (key, { tool, target, ok, summary }) => {
+      if (!key) return;
+      entries[key] = {
+        tool,
+        target: String(target || "").slice(0, 140),
+        ok: Boolean(ok),
+        summary: String(summary || "").slice(0, 240),
+        at: nowIso(),
+      };
+    },
+    snapshot: () => ({ ...entries }),
+  };
 }
 
 function buildArchitectPrompt({ goal, repoMapText, profile, memoryText }) {
@@ -383,6 +508,9 @@ export async function executeForgeRun({
   resumeRunId = null,
   autopilotMeta = null,
   skipBaselineScout = false,
+  browserVerifier = null,
+  enableBrowserProof = false,
+  explicitCouncilRequested = false,
   signal = null,
   shouldPause = null,
   onEvent = null,
@@ -436,6 +564,8 @@ export async function executeForgeRun({
         workingSummary: [],
         tierIndex: 0,
         escalationLadder: [],
+        executedSideEffects: {},
+        phoenixMessages: [],
         ...(saved._checkpoint || {}),
       },
     };
@@ -481,6 +611,8 @@ export async function executeForgeRun({
       budgetSnapshot: activeGovernor ? activeGovernor.getSnapshot() : null,
       problems: [],
       review: null,
+      browserProof: null,
+      councilDecision: null,
       finalResult: null,
       providersUsed: [],
       resumedCount: 0,
@@ -1089,7 +1221,10 @@ export async function executeForgeRun({
       ? `PLIKI REPO: ${repoIndex.files.map((f) => f.path).join(", ")}`
       : `MAPA REPOZYTORIUM:\n${repoMap.text}`;
 
-    const workingMessages = [
+    const phoenixLedger = createPhoenixIdempotencyLedger(state._checkpoint.executedSideEffects);
+    const workingMessages = Array.isArray(state._checkpoint.phoenixMessages) && state._checkpoint.phoenixMessages.length > 0 && resumeRunId
+      ? normalizeMessagesForProtocolSwitch(state._checkpoint.phoenixMessages, "openai")
+      : [
       {
         role: "user",
         content: [
@@ -1301,11 +1436,32 @@ export async function executeForgeRun({
 
         for (const tc of toolCalls) {
           if (checkPauseOrAbort()) return state;
-          const toolRes = await workspace.executeTool(tc.name, tc.arguments, { signal: runSignal });
+          const idempKey = phoenixLedger.computeKey(tc.name, tc.arguments);
+          let toolRes;
+          if (idempKey && phoenixLedger.hasExecuted(idempKey)) {
+            const prevEntry = phoenixLedger.getEntry(idempKey);
+            toolRes = {
+              ok: true,
+              skippedIdempotent: true,
+              idempotencyKey: idempKey,
+              message: `Phoenix Protocol: pominięto duplikat wykonanej wcześniej operacji (${prevEntry.tool} @ ${prevEntry.at}).`,
+            };
+          } else {
+            toolRes = await workspace.executeTool(tc.name, tc.arguments, { signal: runSignal });
+            if (idempKey && toolRes?.ok !== false) {
+              phoenixLedger.record(idempKey, {
+                tool: tc.name,
+                target: tc.arguments?.path || tc.arguments?.command || "",
+                ok: true,
+                summary: `${tc.name} OK`,
+              });
+              state._checkpoint.executedSideEffects = phoenixLedger.snapshot();
+            }
+          }
           syncModifiedFiles();
 
           const briefTarget = tc.arguments?.path || tc.arguments?.command || tc.arguments?.query || "";
-          const actionText = `${tc.name}${briefTarget ? `(${String(briefTarget).slice(0, 60)})` : ""} → ${toolRes.ok !== false ? "OK" : `BŁĄD: ${String(toolRes.error || toolRes.errorSummary || "").slice(0, 100)}`}`;
+          const actionText = `${tc.name}${briefTarget ? `(${String(briefTarget).slice(0, 60)})` : ""} → ${toolRes.skippedIdempotent ? "POMINIĘTO (Phoenix idempotencja)" : (toolRes.ok !== false ? "OK" : `BŁĄD: ${String(toolRes.error || toolRes.errorSummary || "").slice(0, 100)}`)}`;
           pushWorkingSummary(actionText);
           emit("tool_call", {
             tool: tc.name,
@@ -1323,6 +1479,8 @@ export async function executeForgeRun({
             toolName: tc.name,
             content: toolText + finalStepHint,
           });
+          // Zapisz stan Phoenix do checkpointu (bez sekretów — store.saveRun robi redactDeep)
+          state._checkpoint.phoenixMessages = normalizeMessagesForProtocolSwitch(workingMessages.slice(-24), "openai");
 
           // Detektor zapętlenia wewnątrz tury (no-op / powtarzający się błąd testów / wielokrotne chybione edit_file)
           if (toolRes.noOp) {
@@ -1786,7 +1944,52 @@ export async function executeForgeRun({
         continue;
       }
 
-      // 4. WSZYSTKIE TESTY ZIELONE -> ETAP REVIEWING (skan sekretów + analiza wpływu + niezależny Reviewer)
+      // 4. WSZYSTKIE TESTY ZIELONE -> PROOF-OF-WORK PRZEGLĄDARKI (RAM-guarded) + SELEKTYWNY AI COUNCIL + REVIEWING
+      const modifiedUiFiles = state.modifiedFiles.map((f) => f.path).filter((p) => UI_FILE_RE.test(p));
+      if (modifiedUiFiles.length > 0 && (enableBrowserProof || typeof browserVerifier === "function")) {
+        const freeRamMb = readAvailableSystemRamMb();
+        if (freeRamMb !== null && freeRamMb < 450) {
+          state.browserProof = {
+            status: "NIEZWERYFIKOWANY",
+            freeRamMb,
+            checkedFiles: modifiedUiFiles,
+            reasonPl: `Wolny RAM (${freeRamMb} MB) poniżej progu bezpieczeństwa 450 MB — pominięto uruchomienie przeglądarki; zweryfikowano wyłącznie testy CLI.`,
+          };
+        } else if (typeof browserVerifier === "function") {
+          try {
+            const proof = await browserVerifier({ repoRoot: root, modifiedUiFiles, freeRamMb });
+            state.browserProof = {
+              status: proof?.ok ? "PASS" : "FAIL",
+              freeRamMb,
+              checkedFiles: modifiedUiFiles,
+              consoleErrors: Array.isArray(proof?.consoleErrors) ? proof.consoleErrors.slice(0, 10) : [],
+              screenshotPath: proof?.screenshotPath || null,
+              reasonPl: proof?.reasonPl || (proof?.ok ? "Weryfikacja przeglądarkowa PASS." : "Wykryto błędy w przeglądarce."),
+            };
+          } catch (proofErr) {
+            state.browserProof = {
+              status: "NIEZWERYFIKOWANY",
+              freeRamMb,
+              checkedFiles: modifiedUiFiles,
+              reasonPl: `Verifier przeglądarki niedostępny: ${proofErr instanceof Error ? proofErr.message : String(proofErr)}`,
+            };
+          }
+        } else {
+          state.browserProof = {
+            status: "NIEZWERYFIKOWANY",
+            freeRamMb,
+            checkedFiles: modifiedUiFiles,
+            reasonPl: "Brak aktywnego adaptera browser-operator / Playwright preview — zweryfikowano wyłącznie testy CLI/składnię.",
+          };
+        }
+      }
+      state.councilDecision = shouldInvokeSelectiveCouncil({
+        difficultyScore: state.difficulty?.score || 0,
+        intentId: "",
+        explicitCouncilRequested,
+        touchedSecurityFiles: touchesImmutableSecurityPath(state.modifiedFiles.map((f) => f.path)),
+      });
+
       markPlanSteps("developer", "done");
       markPlanSteps("verifier", "done");
       state.status = "reviewing";

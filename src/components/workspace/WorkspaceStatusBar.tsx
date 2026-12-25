@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Cloud, Cpu, Ear, Headphones, HelpCircle, Layers, Music, PanelBottom, PanelRight, Zap } from "lucide-react";
 import { desktop } from "../../lib/desktop";
+import { fetchForgeBeaconStatus, type ForgeBeaconStatus } from "../../lib/forgeQuotaClient";
 import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
 import { useConversationSessionState } from "../../lib/conversationSession";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
@@ -73,6 +74,7 @@ export default function WorkspaceStatusBar({
   const [wakeState, setWakeState] = useState(() => getDesktopWakeState());
   const [ramInfo, setRamInfo] = useState<{ usedPct: number; availableMb: number; level: "ok" | "tight" | "critical" } | null>(null);
   const [cloudInfo, setCloudInfo] = useState<{ ok: boolean; hasBackup?: boolean; summary?: string } | null>(null);
+  const [forgeBeacon, setForgeBeacon] = useState<ForgeBeaconStatus | null>(null);
   const [, setWorkspaceTick] = useState(0);
 
   useEffect(() => {
@@ -93,6 +95,10 @@ export default function WorkspaceStatusBar({
       if (st?.ram) setRamInfo({ usedPct: st.ram.usedPct, availableMb: st.ram.availableMb, level: st.ram.level });
     });
     const timer = setInterval(() => setHeapMb(readUiHeapMb()), 15_000);
+    const pollBeacon = () => {
+      void fetchForgeBeaconStatus().then(setForgeBeacon).catch(() => setForgeBeacon(null));
+    };
+    const beaconTimer = setInterval(pollBeacon, 20_000);
     return () => {
       offTasks();
       offWs();
@@ -102,6 +108,7 @@ export default function WorkspaceStatusBar({
       offWake();
       offNervous?.();
       clearInterval(timer);
+      clearInterval(beaconTimer);
     };
   }, []);
 
@@ -270,9 +277,13 @@ export default function WorkspaceStatusBar({
           </button>
         )}
         <span className="ows-sb-sep" aria-hidden="true">·</span>
-        <span className="ows-sb-item">
+        <span className="ows-sb-item" data-testid="statusbar-forge-beacon">
           <Layers size={12} aria-hidden="true" />
-          <span>Zadania w tle: {activeTasks}</span>
+          <span>
+            {forgeBeacon
+              ? `Forge: ${forgeBeacon.state === "working" ? "pracuje" : forgeBeacon.state === "no_signal" ? "brak sygnału" : forgeBeacon.state === "stopped_safe" ? "stop" : `${forgeBeacon.progress.queuePct}%`}`
+              : `Zadania w tle: ${activeTasks}`}
+          </span>
         </span>
         {heapMb !== null && (
           <>

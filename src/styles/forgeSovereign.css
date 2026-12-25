@@ -80,6 +80,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   min-height: 28px;
   padding: 5px 9px;
   border: 1px solid currentColor;
@@ -87,6 +88,11 @@
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
+  line-height: 1.25;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .forge-blue-control__status.is-blue { color: #bfdbfe; background: rgba(37, 99, 235, 0.22); }
@@ -398,4 +404,646 @@
 
 @media (prefers-reduced-motion: reduce) {
   .forge-blue-control__track span { transition: none; }
+}
+
+/* === PROJECT OMEGA 2147: Always-Visible Top Fuel Bar & Quota Drawer (Zero-Blur, ES2019 CSS) === */
+.omega-fuel-shell {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.omega-fuel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #0a1424;
+  border: 1px solid rgba(59, 130, 246, 0.42);
+  border-radius: 10px;
+  color: #f1f5f9;
+  font-size: 11.5px;
+}
+
+.omega-mode-group,
+.omega-fuel-stats,
+.omega-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.omega-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #111f35;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.omega-pill-btn:hover {
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.omega-pill-btn:focus-visible,
+.omega-icon-btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.omega-pill-btn.is-active {
+  background: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.omega-pill-btn.is-drawer-btn {
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.omega-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.omega-stat-k {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.omega-model-name {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omega-calm-banner {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(6, 78, 59, 0.45);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #d1fae5;
+  font-size: 11.5px;
+}
+
+.omega-quota-drawer {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px;
+  background: #0b1627;
+  border: 1px solid rgba(59, 130, 246, 0.48);
+  border-radius: 12px;
+  color: #f1f5f9;
+}
+
+.omega-drawer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.omega-preflight-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(8, 51, 68, 0.55);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: #cffafe;
+  font-size: 12px;
+}
+
+.omega-quota-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 8px;
+}
+
+.omega-quota-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 9px;
+  background: #0f1d33;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  min-width: 0;
+}
+
+.omega-quota-card-head,
+.omega-quota-meta,
+.omega-quota-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.omega-meter-row {
+  display: grid;
+  gap: 3px;
+}
+
+.omega-meter-label {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.omega-meter-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+}
+
+.omega-meter-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #22d3ee;
+}
+
+.omega-meter-fill.is-daily {
+  background: #10b981;
+}
+
+.omega-quota-foot {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.omega-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #162640;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.omega-icon-btn.is-active {
+  background: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.omega-icon-btn.is-danger {
+  background: rgba(127, 29, 29, 0.65);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.omega-raw-headers {
+  margin: 4px 0 0;
+  padding: 6px;
+  max-height: 110px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #020617;
+  color: #93c5fd;
+  font-size: 10px;
+}
+
+/* Light theme WCAG AA override */
+.ots-forge-cockpit.is-light-theme {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ots-forge-cockpit.is-light-theme .omega-fuel-bar,
+.ots-forge-cockpit.is-light-theme .omega-quota-drawer,
+.ots-forge-cockpit.is-light-theme .omega-quota-card {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.ots-forge-cockpit.is-light-theme .omega-stat,
+.ots-forge-cockpit.is-light-theme .omega-meter-label {
+  color: #1e293b;
+}
+
+.ots-forge-cockpit.is-light-theme .omega-pill-btn,
+.ots-forge-cockpit.is-light-theme .omega-icon-btn {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.ots-forge-cockpit.is-light-theme .omega-pill-btn.is-active,
+.ots-forge-cockpit.is-light-theme .omega-icon-btn.is-active {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1e40af;
+}
+
+/* === FORGE BEACON STRIP & SIMPLE COCKPIT (Zero-Blur, WCAG AA, Chrome 79 safe) === */
+.beacon-strip {
+  position: sticky;
+  top: 0;
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid #2563eb;
+  background: #0a1526;
+  color: #f8fafc;
+}
+
+.beacon-strip.is-state-working,
+.beacon-strip.is-state-done {
+  border-color: #10b981;
+}
+
+.beacon-strip.is-state-waiting_quota,
+.beacon-strip.is-state-no_signal {
+  border-color: #f59e0b;
+}
+
+.beacon-strip.is-state-stopped_safe,
+.beacon-strip.is-state-error {
+  border-color: #ef4444;
+}
+
+.beacon-strip__lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.beacon-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  display: inline-block;
+  background: #94a3b8;
+}
+
+.beacon-dot.is-green { background: #10b981; }
+.beacon-dot.is-amber { background: #f59e0b; }
+.beacon-dot.is-red { background: #ef4444; }
+
+.beacon-strip__headline {
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.beacon-strip__center {
+  flex: 1 1 220px;
+  min-width: 180px;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.beacon-strip__doing {
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.beacon-strip__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.beacon-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+}
+
+.beacon-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #10b981;
+}
+
+.beacon-pct {
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.beacon-strip__eta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  gap: 12px;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.beacon-eta-k {
+  display: block;
+  color: #94a3b8;
+  font-size: 10.5px;
+}
+
+.beacon-eta-v {
+  display: block;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.beacon-strip__source {
+  width: 100%;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.fsc-root,
+.fsc-section {
+  display: grid;
+  gap: 10px;
+}
+
+.fsc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fsc-tab {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #0d182b;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fsc-tab.is-active {
+  background: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.fsc-summary-bar,
+.fsc-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #0c1729;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+}
+
+.fsc-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fsc-summary-chips,
+.fsc-meta-row,
+.fsc-actions,
+.fsc-checks,
+.fsc-ping-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fsc-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fsc-title {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.fsc-subtitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.fsc-doing {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #112038;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12.5px;
+}
+
+.fsc-muted {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.fsc-small {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.fsc-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #3b82f6;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fsc-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.fsc-bars-grid,
+.fsc-changes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.fsc-bar-box,
+.fsc-preview-box,
+.fsc-change-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 9px;
+  background: #112038;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.fsc-change-card {
+  cursor: pointer;
+}
+
+.fsc-change-card.is-selected {
+  border-color: #3b82f6;
+}
+
+.fsc-preview-box.is-before {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.fsc-preview-box.is-after {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.fsc-k {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+}
+
+.fsc-bar-head,
+.fsc-bar-foot {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.fsc-steps-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.fsc-step-pill {
+  padding: 4px;
+  text-align: center;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 10.5px;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fsc-step-pill.is-done {
+  border-color: #10b981;
+  color: #a7f3d0;
+}
+
+.fsc-step-pill.is-now {
+  background: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.fsc-changes-list,
+.fsc-preview-body {
+  display: grid;
+  gap: 8px;
+}
+
+.fsc-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: #0a1424;
+  color: #f8fafc;
+  padding: 10px;
+  font-size: 13px;
+}
+
+.ots-forge-cockpit.is-light-theme .beacon-strip,
+.ots-forge-cockpit.is-light-theme .fsc-summary-bar,
+.ots-forge-cockpit.is-light-theme .fsc-card,
+.ots-forge-cockpit.is-light-theme .fsc-tab {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.ots-forge-cockpit.is-light-theme .fsc-tab.is-active {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.ots-forge-cockpit.is-light-theme .fsc-bar-box,
+.ots-forge-cockpit.is-light-theme .fsc-preview-box,
+.ots-forge-cockpit.is-light-theme .fsc-change-card,
+.ots-forge-cockpit.is-light-theme .fsc-doing,
+.ots-forge-cockpit.is-light-theme .fsc-textarea {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.ots-forge-cockpit.is-light-theme .beacon-strip__doing,
+.ots-forge-cockpit.is-light-theme .fsc-small,
+.ots-forge-cockpit.is-light-theme .fsc-muted {
+  color: #334155;
+}
+
+@media (max-width: 640px) {
+  .fsc-steps-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .beacon-strip__eta {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
 }

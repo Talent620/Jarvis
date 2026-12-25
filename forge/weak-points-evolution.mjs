@@ -11,7 +11,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { atomicWriteFile, redactDeep, shortHash } from "./security.mjs";
+import { atomicWriteFile, redactDeep, shortHash, touchesImmutableSecurityPath } from "./security.mjs";
 import { scanLateralSystemObservations } from "./architecture-harmony.mjs";
 
 const SCHEMA_VERSION = "1.0.0";
@@ -39,10 +39,26 @@ function classifyRolloutStage(targetFiles = [], verifyTestFile = "") {
   return "STAGE_2_JARVIS";
 }
 
+const EVOLUTION_BLOCKED_SECURITY_PATHS = new Set([
+  "forge/security.mjs",
+  "forge/budget.mjs",
+  "forge/guardrail-prompts.mjs",
+  "AGENTS.md",
+  "scripts/secret-scan.mjs",
+]);
+
+function isImmutableForEvolution(relPath) {
+  const clean = normalizeRel(relPath);
+  if (EVOLUTION_BLOCKED_SECURITY_PATHS.has(clean)) return true;
+  if (clean.startsWith(".githooks/") || clean.startsWith(".agents/")) return true;
+  return false;
+}
+
 function isSafeExistingFile(repoRoot, relPath) {
   const clean = normalizeRel(relPath);
   if (!clean || clean.includes("..") || path.isAbsolute(clean)) return false;
   if (PROTECTED_RE.test(clean)) return false;
+  if (isImmutableForEvolution(clean)) return false;
   if (clean.startsWith(".git/") || clean.startsWith("node_modules/")) return false;
   const root = path.resolve(repoRoot);
   const abs = path.resolve(root, clean);
@@ -115,7 +131,14 @@ export function verifyEvolutionIdea({ repoRoot, candidate = {}, existingTasks = 
   }
 
   const reasons = [];
-  if (!filesSafe) reasons.push("Brak bezpiecznych, istniejących plików docelowych (lub naruszono listę chronioną).");
+  if (!filesSafe) {
+    const securityBlocked = rawTargets.length > 0 && touchesImmutableSecurityPath(rawTargets);
+    reasons.push(
+      securityBlocked
+        ? "Pliki bezpieczeństwa/routera/polityk są chronione przed autonomiczną ewolucją — wymagana ręczna zmiana człowieka."
+        : "Brak bezpiecznych, istniejących plików docelowych (lub naruszono listę chronioną).",
+    );
+  }
   if (!hasRealTest) reasons.push("Brak istniejącego pliku testowego w tests/*.test.{ts,mjs}.");
   if (!atomicScope) {
     reasons.push(

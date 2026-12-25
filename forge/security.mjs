@@ -9,10 +9,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 const SECRET_PATTERNS = [
-    ["mstrl", /mstrl_[A-Za-z0-9]{16,}/g],
-    ["exact-secret", /(?!\[REDACTED\])[A-Za-z0-9]{32,}/g],  // Dodano obsługę dokładnych sekretów
-
-    ["mstrl", /mstrl_[A-Za-z0-9]{16,}/g],
+  ["mstrl", /mstrl_[A-Za-z0-9]{16,}/g],
+  ["cohere", /\bco-[A-Za-z0-9_-]{24,}\b/g],
+  ["sambanova", /\bsn-[A-Za-z0-9_-]{24,}\b/g],
+  ["cloudflare-token", /\bcfut_[A-Za-z0-9_-]{24,}\b/g],
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g],
   ["openrouter", /sk-or-v1-[A-Za-z0-9]{16,}/g],
   ["anthropic", /sk-ant-[A-Za-z0-9_-]{16,}/g],
@@ -171,26 +171,59 @@ const SENSITIVE_FILE_PATTERNS = [
   /\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/i,
 ];
 
-/** Twarda polityka plików wewnątrz repo: zakaz modyfikacji `.git/` oraz odczytu/zapisu plików z sekretami. */
+/** Twarda polityka plików wewnątrz repo: zakaz odczytu/modyfikacji `.git/`, `.jarvis-forge/` oraz plików z sekretami. */
 export function assertSafeRepoFile(relPath, mode = "read") {
   const raw = String(relPath || "").replace(/\\/g, "/").trim();
   const norm = path.posix.normalize(raw).replace(/^\.\//, "");
   if (norm === ".." || norm.startsWith("../") || path.posix.isAbsolute(raw)) {
     throw new Error(`Zablokowano operację "${mode}" poza katalogiem repozytorium ("${raw}").`);
   }
-  if (mode !== "read") {
-    if (norm === ".git" || norm.startsWith(".git/")) {
-      throw new Error(`Zablokowano operację "${mode}" wewnątrz katalogu wewnętrznego .git/ ("${norm}").`);
-    }
-    if (norm === ".jarvis-forge" || norm.startsWith(".jarvis-forge/")) {
-      throw new Error(`Zablokowano operację "${mode}" na wewnętrznych plikach stanu .jarvis-forge/ ("${norm}").`);
-    }
+  if (norm === ".git" || norm.startsWith(".git/")) {
+    throw new Error(`Zablokowano operację "${mode}" wewnątrz katalogu wewnętrznego .git/ ("${norm}").`);
+  }
+  if (norm === ".jarvis-forge" || norm.startsWith(".jarvis-forge/")) {
+    throw new Error(`Zablokowano operację "${mode}" na wewnętrznych plikach stanu .jarvis-forge/ ("${norm}").`);
   }
   for (const re of SENSITIVE_FILE_PATTERNS) {
     if (re.test(norm)) {
       throw new Error(`Zablokowano operację "${mode}" na wrażliwym pliku sekretów ("${norm}").`);
     }
   }
+}
+
+/**
+ * Ścieżki bezpieczeństwa, routera kosztowego i polityk, których autonomiczna kolejka
+ * ani ewolucja NIE mogą samodzielnie wdrażać/commitować bez jawnej zgody człowieka.
+ */
+export const IMMUTABLE_SECURITY_PATHS = Object.freeze([
+  "forge/security.mjs",
+  "forge/budget.mjs",
+  "forge/quota-engine.mjs",
+  "forge/infinity-router.mjs",
+  "forge/provider-registry.mjs",
+  "forge/workspace.mjs",
+  "forge/guardrail-prompts.mjs",
+  "AGENTS.md",
+  ".githooks/",
+  "scripts/secret-scan.mjs",
+]);
+
+/** Sprawdź czy którakolwiek ze ścieżek dotyka chronionego pliku bezpieczeństwa/polityk. */
+export function touchesImmutableSecurityPath(paths = []) {
+  const list = Array.isArray(paths) ? paths : [paths];
+  for (const raw of list) {
+    const p = typeof raw === "string" ? raw : (raw?.path || "");
+    const norm = path.posix.normalize(String(p || "").replace(/\\/g, "/").trim()).replace(/^\.\//, "");
+    if (!norm) continue;
+    for (const rule of IMMUTABLE_SECURITY_PATHS) {
+      if (rule.endsWith("/")) {
+        if (norm === rule.slice(0, -1) || norm.startsWith(rule)) return true;
+      } else if (norm === rule) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function assertSafeRepoTarget(root, absPath, mode = "read") {
@@ -298,22 +331,40 @@ export function wrapUntrustedRepoData(label, text) {
 
 /**
  * Atomowy zapis pliku tekstowego lub binarnego: zapis do `.tmp`, `fsyncSync`, zamknięcie i atomowy `renameSync`.
- * Serializuje równoczesne zapisy do tej samej ścieżki w obrębie procesu (ochrona JSON przed wyzerowaniem na USB 3.0).
+ * Serializuje równoczesne zapisy asynchroniczne przez `withFileWriteMutex` i zabezpiecza każdy zapis unikalnym `.tmp`.
  */
-const fileWriteLocks = new Set();
+const fileWriteDepth = new Map();
+const fileWriteQueues = new Map();
+
+/** Asynchroniczny mutex per ścieżka pliku dla bezpiecznych operacji read-modify-write. */
+export async function withFileWriteMutex(filePath, fn) {
+  const target = path.resolve(String(filePath));
+  const prev = fileWriteQueues.get(target) || Promise.resolve();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const chained = prev.then(() => gate, () => gate);
+  fileWriteQueues.set(target, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (fileWriteQueues.get(target) === chained) {
+      fileWriteQueues.delete(target);
+    }
+  }
+}
 
 export function atomicWriteFile(filePath, content, opts = {}) {
   const target = path.resolve(String(filePath));
   const dir = path.dirname(target);
   fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`);
+  const seq = (fileWriteDepth.get(target) || 0) + 1;
+  fileWriteDepth.set(target, seq);
+  const tmp = path.join(dir, `.tmp-${process.pid}-${Date.now()}-${seq}-${crypto.randomBytes(4).toString("hex")}`);
   const mode = typeof opts === "object" && opts?.mode ? opts.mode : 0o600;
   const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content ?? ""), "utf8");
 
-  if (fileWriteLocks.has(target)) {
-    // Synchroniczna ścieżka z niezależnym unikalnym .tmp — bezpieczna atomowa podmiana na poziomie i-węzła
-  }
-  fileWriteLocks.add(target);
   try {
     const fd = fs.openSync(tmp, "w", mode);
     try {
@@ -330,7 +381,9 @@ export function atomicWriteFile(filePath, content, opts = {}) {
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }
     throw err;
   } finally {
-    fileWriteLocks.delete(target);
+    const rem = (fileWriteDepth.get(target) || 1) - 1;
+    if (rem <= 0) fileWriteDepth.delete(target);
+    else fileWriteDepth.set(target, rem);
   }
 }
 

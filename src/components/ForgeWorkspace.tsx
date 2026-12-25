@@ -31,6 +31,26 @@ import { ForgeFleetView, ForgeMissionsView } from "./forge/ForgeMissionsFleetVie
 import ForgeProvidersView from "./forge/ForgeProvidersView";
 import ForgeLiveCommandDeck from "./forge/ForgeLiveCommandDeck";
 import ForgeProjectsView from "./forge/ForgeProjectsView";
+import ForgeTopFuelBar from "./forge/ForgeTopFuelBar";
+import ForgeQuotaDrawer from "./forge/ForgeQuotaDrawer";
+import ForgeStatusStrip from "./forge/ForgeStatusStrip";
+import ForgeSimpleCockpit from "./forge/ForgeSimpleCockpit";
+import { useForgeQuotaHud } from "./forge/useForgeQuotaHud";
+import { useForgeViewPrefs } from "./forge/useForgeViewPrefs";
+import {
+  applyForgeChangeCard,
+  deleteForgeMemoryEntry,
+  discardForgeChangeCard,
+  fetchForgeBeaconStatus,
+  fetchForgeChanges,
+  listForgeMemoryEntries,
+  pingAllForgeProvidersFree,
+  resetForgeSafetyBreaker,
+  revertForgeChangeCard,
+  type ForgeBeaconStatus,
+  type ForgeChangesSnapshot,
+  type ForgeSecondBrainEntry,
+} from "../lib/forgeQuotaClient";
 import {
   DAEMON_STATUS_PL,
   ENGINE_CARDS,
@@ -268,6 +288,15 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const [connected, setConnected] = useState(false);
   const [connError, setConnError] = useState("");
   const [repoPath, setRepoPath] = usePersistentState("forge", "repoPath", "");
+  const quotaHud = useForgeQuotaHud({ connected, repoPath });
+  const toggleQuotaDrawer = useCallback(() => {
+    quotaHud.setDrawerOpen((v) => !v);
+  }, [quotaHud]);
+  const viewPrefs = useForgeViewPrefs({ onToggleQuotaDrawer: toggleQuotaDrawer });
+  const [beacon, setBeacon] = useState<ForgeBeaconStatus | null>(null);
+  const [changesSnapshot, setChangesSnapshot] = useState<ForgeChangesSnapshot | null>(null);
+  const [memoryEntries, setMemoryEntries] = useState<ForgeSecondBrainEntry[]>([]);
+  const [pingResults, setPingResults] = useState<Array<{ id: string; label: string; ok: boolean; detailPl: string }>>([]);
   const [repoInspect, setRepoInspect] = useState<ForgeRepoInspectResponse | null>(null);
   const [goal, setGoal] = usePersistentState("forge", "goal", "");
   const [costPolicy, setCostPolicy] = useState<ForgeCostPolicy>("zero_cost");
@@ -1064,6 +1093,118 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       setNotice(`Zlecono do izolowanego Worktree: ${res.job.id}`);
     } else {
       setNotice(res?.error || "Nie udało się dodać zadania do kolejki Worktree.");
+    }
+  };
+
+  useEffect(() => {
+    if (!connected) return;
+    let alive = true;
+    const pullBeaconAndChanges = () => {
+      void fetchForgeBeaconStatus()
+        .then((b) => { if (alive && b) setBeacon(b); })
+        .catch(() => undefined);
+      void fetchForgeChanges()
+        .then((c) => { if (alive && c) setChangesSnapshot(c); })
+        .catch(() => undefined);
+    };
+    pullBeaconAndChanges();
+    void listForgeMemoryEntries({ repoPath: repoPath || undefined })
+      .then((res) => { if (alive && res && Array.isArray(res.entries)) setMemoryEntries(res.entries); })
+      .catch(() => undefined);
+    const id = window.setInterval(pullBeaconAndChanges, 3500);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [connected, repoPath]);
+
+  const handleApplyChangeCard = async (taskId: string) => {
+    try {
+      const res = await applyForgeChangeCard(taskId);
+      if (res.changes) setChangesSnapshot(res.changes);
+      setNotice(res.ok ? "Zmiana została wgrana do repozytorium." : (res.error || "Nie udało się wgrać zmiany."));
+      void fetchForgeBeaconStatus().then((b) => { if (b) setBeacon(b); }).catch(() => undefined);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Nie udało się wgrać zmiany.");
+    }
+  };
+
+  const handleDiscardChangeCard = async (taskId: string) => {
+    try {
+      const res = await discardForgeChangeCard(taskId);
+      if (res.changes) setChangesSnapshot(res.changes);
+      setNotice(res.ok ? "Zmiana została odrzucona i usunięta z Poczekalni." : (res.error || "Nie udało się odrzucić zmiany."));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Nie udało się odrzucić zmiany.");
+    }
+  };
+
+  const handleRevertChangeCard = async (taskId: string, sha: string | null) => {
+    try {
+      const res = await revertForgeChangeCard(taskId, sha);
+      if (res.changes) setChangesSnapshot(res.changes);
+      setNotice(res.ok ? "Cofnięto tę zmianę bezpiecznie." : (res.error || "Nie udało się cofnąć zmiany."));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Nie udało się cofnąć zmiany.");
+    }
+  };
+
+  const handlePingAllFree = async () => {
+    try {
+      const res = await pingAllForgeProvidersFree();
+      if (res && Array.isArray(res.results)) {
+        setPingResults(res.results);
+        setNotice(`Sprawdzono ${res.results.length} darmowych połączeń (0,00 zł).`);
+      }
+      void quotaHud.refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Test połączeń nie powiódł się.");
+    }
+  };
+
+  const handleResetSafetyBreaker = async () => {
+    try {
+      const res = await resetForgeSafetyBreaker();
+      if (res.ok) {
+        setNotice("Bezpiecznik zresetowany — możesz wznowić pracę kolejki.");
+        void fetchForgeBeaconStatus().then((b) => { if (b) setBeacon(b); }).catch(() => undefined);
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Nie udało się zresetować bezpiecznika.");
+    }
+  };
+
+  const handleDeleteMemoryEntry = async (id: string) => {
+    try {
+      const res = await deleteForgeMemoryEntry(id, repoPath || undefined);
+      if (res.ok) {
+        setMemoryEntries((prev) => prev.filter((item) => item.id !== id));
+        setNotice("Wpis usunięty z lokalnej pamięci projektu.");
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Nie udało się usunąć wpisu pamięci.");
+    }
+  };
+
+  const handleAddGoalToQueueTop = async () => {
+    const trimmed = goal.trim();
+    if (!trimmed) return;
+    setNonstopBusy(true);
+    try {
+      const res = await enqueueNonstopCustomTask({
+        title: trimmed.slice(0, 72),
+        prompt: trimmed,
+        priorityFront: true,
+        repoPath: repoPath || undefined,
+      });
+      if (res && res.ok) {
+        setNotice("Dodano zadanie na szczyt kolejki nocnej.");
+        void fetchForgeBeaconStatus().then((b) => { if (b) setBeacon(b); }).catch(() => undefined);
+      } else {
+        setNotice(res?.error || "Nie udało się dodać zadania do kolejki.");
+      }
+    } finally {
+      setNonstopBusy(false);
     }
   };
 
@@ -1866,7 +2007,65 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
       bottom={bottomDrawer}
       onClose={onClose}
     >
-      <div className="ots-forge-cockpit">
+      <div className={`ots-forge-cockpit${viewPrefs.themeMode === "light" ? " is-light-theme" : ""}`} data-verbosity={viewPrefs.verbosity}>
+        <ForgeStatusStrip beacon={beacon} />
+        <ForgeTopFuelBar
+          hud={quotaHud.hud}
+          nowMs={quotaHud.nowMs}
+          busyMode={quotaHud.busyMode}
+          drawerOpen={quotaHud.drawerOpen}
+          verbosity={viewPrefs.verbosity}
+          themeMode={viewPrefs.themeMode}
+          calmBanner={quotaHud.calmBanner}
+          onChangeMode={(m) => {
+            void quotaHud.changeMode(m);
+            if (m === "LOCAL_ONLY") setCostPolicy("local_only");
+            else if (m === "FREE_LOCK") setCostPolicy("zero_cost");
+            else if (m === "HYBRID") setCostPolicy("allow_paid");
+          }}
+          onToggleDrawer={toggleQuotaDrawer}
+          onChangeVerbosity={(v) => viewPrefs.setVerbosity(v)}
+          onToggleTheme={() => viewPrefs.setThemeMode(viewPrefs.themeMode === "dark" ? "light" : "dark")}
+        />
+        <ForgeQuotaDrawer
+          open={quotaHud.drawerOpen}
+          hud={quotaHud.hud}
+          goal={goal}
+          preflight={quotaHud.preflight}
+          verbosity={viewPrefs.verbosity}
+          onClose={() => quotaHud.setDrawerOpen(false)}
+          onRefresh={() => void quotaHud.refresh()}
+          onToggleProvider={(pid, patch) => void quotaHud.toggleProvider(pid, patch)}
+          onRunPreflight={(g) => void quotaHud.runPreflight(g)}
+        />
+        {viewPrefs.verbosity === "basic" ? (
+          <ForgeSimpleCockpit
+            beacon={beacon}
+            hud={quotaHud.hud}
+            changes={changesSnapshot}
+            goal={goal}
+            onChangeGoal={setGoal}
+            autoEnabled={nonstopStatus?.config?.enabled ?? false}
+            autoApplyVerified={nonstopStatus?.config?.autoApplyVerified ?? false}
+            preflight={quotaHud.preflight}
+            memoryEntries={memoryEntries}
+            pingResults={pingResults}
+            busy={nonstopBusy || launching}
+            onToggleAuto={(en) => void handleToggleNonstopQueue(en)}
+            onToggleApplyMode={(askBeforeApply) => void handleToggleNonstopAutoApply(!askBeforeApply)}
+            onResetBreaker={() => void handleResetSafetyBreaker()}
+            onRunNow={() => void handleLaunch()}
+            onAddQueueTop={() => void handleAddGoalToQueueTop()}
+            onApplyChange={(taskId) => void handleApplyChangeCard(taskId)}
+            onDiscardChange={(taskId) => void handleDiscardChangeCard(taskId)}
+            onRevertChange={(taskId, sha) => void handleRevertChangeCard(taskId, sha)}
+            onToggleProvider={(pid, patch) => void quotaHud.toggleProvider(pid, patch)}
+            onPingAllFree={() => void handlePingAllFree()}
+            onDeleteMemory={(id) => void handleDeleteMemoryEntry(id)}
+            onRunPreflight={(g) => void quotaHud.runPreflight(g)}
+          />
+        ) : (
+        <>
         <ForgeMasterControl
           activeRun={activeRun}
           providers={providers}
@@ -2036,6 +2235,15 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               onOpenWeakPoints={() => { setMissionsSubTab("weakpoints"); setActiveSection("missions"); }}
             />
 
+            {viewPrefs.verbosity === "diagnostic" && quotaHud.hud && (
+              <section className="fmf-section-card" aria-label="Diagnostyka sandboxa i magazynu" data-testid="omega-diagnostic-panel">
+                <div className="fmf-section-kicker">TRYB DIAGNOSTYCZNY · SANDBOX & QUOTA SQLITE</div>
+                <div style={{ fontSize: 12, lineHeight: 1.5 }}>
+                  <div>Sandbox <code>run_command</code>: <strong>{quotaHud.hud.sandboxStatus.mode}</strong> ({quotaHud.hud.sandboxStatus.reason || "ok"})</div>
+                  <div>Magazyn limitów: <strong>{quotaHud.hud.storageKind}</strong> · Gotowych dostawców: <strong>{quotaHud.hud.readyCount}</strong></div>
+                </div>
+              </section>
+            )}
             <div className="fmf-focus-bar">
               <div style={{ display: "flex", flex: "1 1 260px", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 <input
@@ -3012,6 +3220,8 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
               </button>
             </div>
           </>
+        )}
+        </>
         )}
       </div>
 

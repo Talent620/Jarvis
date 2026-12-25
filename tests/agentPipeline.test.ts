@@ -27,4 +27,30 @@ describe("agent pipeline", () => {
     expect(result.approved).toBe(false);
     expect(result.events.at(-1)?.state).toBe("failed");
   });
+
+  // Charakterystyka M8 (ADR-0023): zachowanie bazowe przed rozbudową verify/fix/review
+  it("M8 charakterystyka: błąd w pierwszym kroku zatrzymuje zależny krok bez aprobaty", async () => {
+    const result = await runAgentPipeline(
+      {
+        goal: "zmiana zależna",
+        steps: [
+          { id: "code", intent: "napisz moduł", tool: "write" },
+          { id: "verify", intent: "uruchom testy", tool: "test", dependsOn: ["code"] },
+        ],
+      },
+      { toolExists: () => true, riskOf: () => "write", execTool: async () => ({ outcome: failed("err") }), now: () => 10 },
+    );
+    expect(result.approved).toBe(false);
+    expect(result.events.some((e) => e.role === "planner")).toBe(true);
+  });
+
+  it("M8 charakterystyka: rola debugger dla kroków naprawczych i brak utraty zdarzeń", async () => {
+    expect(roleForStep({ id: "fix", intent: "napraw błąd modułu" })).toBe("debugger");
+    const result = await runAgentPipeline(
+      { goal: "poprawka", steps: [{ id: "fix", intent: "napraw błąd", tool: "write" }] },
+      { toolExists: () => true, riskOf: () => "read", execTool: async () => ({ outcome: confirmed() }), now: () => 20 },
+    );
+    expect(result.approved).toBe(true);
+    expect(result.events.length).toBeGreaterThanOrEqual(3);
+  });
 });

@@ -27,6 +27,11 @@ import {
   validatePromoBudgetSpec,
   verifyModalPromoStatus,
 } from "./budget.mjs";
+import {
+  computeNextZoneMidnightMs,
+  createQuotaEngine,
+  getDstAwareResetWindowLabelPl,
+} from "./quota-engine.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MODAL_BRIDGE_SCRIPT = path.join(__dirname, "modal-bridge.py");
@@ -496,6 +501,10 @@ export const FREE_MODEL_ALLOWLIST = ["openrouter/free"];
 export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_cost", opts = {}) {
   if (!providerSpec) return { ok: false, reason: "Nieznany dostawca." };
   const tier = providerSpec.costTier;
+  const knownTiers = new Set(["local", "free_api", "promo_credit", "paid", "subscription_cli"]);
+  if (!knownTiers.has(String(tier || ""))) {
+    return { ok: false, category: "unknown", reason: `Nieznana klasa kosztu "${tier}" dla ${providerSpec.id} — zablokowano (fail-closed).` };
+  }
   const category = costCategoryOf(tier);
   if (costPolicy === "local_only") {
     return category === COST_CATEGORIES.LOCAL_FREE
@@ -513,6 +522,12 @@ export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_
       }
     }
     return { ok: true, category };
+  }
+  if (costPolicy === "subscription_only") {
+    if (category === COST_CATEGORIES.LOCAL_FREE || tier === "subscription_cli") {
+      return { ok: true, category };
+    }
+    return { ok: false, category, reason: `Polityka subscription_only blokuje "${providerSpec.id}" (wymaga local lub oficjalnej subskrypcji CLI/OAuth).` };
   }
   if (costPolicy === "allow_promo_credits" || costPolicy === "allow_credits") {
     if (category === COST_CATEGORIES.PAID) {
@@ -534,7 +549,14 @@ export function isAllowedByCostPolicy(providerSpec, modelId, costPolicy = "zero_
     }
     return { ok: true, category };
   }
-  return { ok: true, category };
+  if (costPolicy === "allow_paid") {
+    return { ok: true, category };
+  }
+  return {
+    ok: false,
+    category,
+    reason: `Nieznana polityka kosztowa "${costPolicy}" — zablokowano (fail-closed).`,
+  };
 }
 
 function parseGoDurationMs(raw) {
@@ -564,20 +586,7 @@ function nextUtcMidnightMs(nowMs = Date.now()) {
 
 function nextPacificMidnightMs(nowMs = Date.now()) {
   try {
-    const fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Los_Angeles",
-      hour12: false,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-    const parts = Object.fromEntries(fmt.formatToParts(new Date(nowMs)).map((p) => [p.type, p.value]));
-    const h = Number(parts.hour || 0) % 24;
-    const m = Number(parts.minute || 0);
-    const s = Number(parts.second || 0);
-    const elapsedMs = ((h * 3600) + (m * 60) + s) * 1000;
-    const remainMs = Math.max(60_000, (24 * 3600 * 1000) - elapsedMs + 15_000);
-    return nowMs + remainMs;
+    return computeNextZoneMidnightMs(nowMs, "America/Los_Angeles") + 15_000;
   } catch {
     return nextUtcMidnightMs(nowMs);
   }
@@ -913,9 +922,14 @@ async function callOpenAiProtocol({ endpoint, apiKey, model, system, messages, t
       err.status = res.status;
       err.retryAfter = res.headers.get("retry-after") || undefined;
       err.rateLimitHeaders = {
+        limitRequests: res.headers.get("x-ratelimit-limit-requests") || null,
+        remainingRequests: res.headers.get("x-ratelimit-remaining-requests") || null,
+        limitTokens: res.headers.get("x-ratelimit-limit-tokens") || null,
+        remainingTokens: res.headers.get("x-ratelimit-remaining-tokens") || null,
         reset: res.headers.get("x-ratelimit-reset") || data?.error?.metadata?.headers?.["X-RateLimit-Reset"] || null,
         resetRequests: res.headers.get("x-ratelimit-reset-requests") || null,
         resetTokens: res.headers.get("x-ratelimit-reset-tokens") || null,
+        retryAfter: err.retryAfter || null,
       };
       err.rawErrorBody = errMsg;
       throw err;
@@ -926,7 +940,10 @@ async function callOpenAiProtocol({ endpoint, apiKey, model, system, messages, t
         remainingRequests: res.headers.get("x-ratelimit-remaining-requests") || null,
         limitRequests: res.headers.get("x-ratelimit-limit-requests") || null,
         remainingTokens: res.headers.get("x-ratelimit-remaining-tokens") || null,
+        limitTokens: res.headers.get("x-ratelimit-limit-tokens") || null,
         resetRequests: res.headers.get("x-ratelimit-reset-requests") || null,
+        resetTokens: res.headers.get("x-ratelimit-reset-tokens") || null,
+        reset: res.headers.get("x-ratelimit-reset") || null,
       },
     };
   } finally {
@@ -1016,6 +1033,19 @@ async function callGeminiProtocol({ endpoint, apiKey, model, system, messages, t
       const err = new Error(`${errMsg} (${res.status})`);
       err.status = res.status;
       err.retryAfter = res.headers.get("retry-after") || undefined;
+      const details = Array.isArray(data?.error?.details) ? data.error.details : [];
+      const retryDetail = details.find((d) => d && /RetryInfo/i.test(String(d["@type"] || "")));
+      const quotaDetail = details.find((d) => d && /QuotaFailure/i.test(String(d["@type"] || "")));
+      err.rateLimitHeaders = {
+        limitRequests: res.headers.get("x-ratelimit-limit-requests") || null,
+        remainingRequests: res.headers.get("x-ratelimit-remaining-requests") || null,
+        limitTokens: res.headers.get("x-ratelimit-limit-tokens") || null,
+        remainingTokens: res.headers.get("x-ratelimit-remaining-tokens") || null,
+        resetRequests: retryDetail?.retryDelay || res.headers.get("x-ratelimit-reset-requests") || null,
+        resetTokens: res.headers.get("x-ratelimit-reset-tokens") || null,
+        quotaFailure: quotaDetail?.violations || null,
+        retryAfter: err.retryAfter || null,
+      };
       err.rawErrorBody = JSON.stringify(data?.error || errMsg).slice(0, 600);
       throw err;
     }
@@ -1032,6 +1062,15 @@ async function callGeminiProtocol({ endpoint, apiKey, model, system, messages, t
         });
       }
     }
+    const gemRl = {
+      limitRequests: res.headers.get("x-ratelimit-limit-requests") || null,
+      remainingRequests: res.headers.get("x-ratelimit-remaining-requests") || null,
+      limitTokens: res.headers.get("x-ratelimit-limit-tokens") || null,
+      remainingTokens: res.headers.get("x-ratelimit-remaining-tokens") || null,
+      resetRequests: res.headers.get("x-ratelimit-reset-requests") || null,
+      resetTokens: res.headers.get("x-ratelimit-reset-tokens") || null,
+    };
+    const hasGemRl = Object.values(gemRl).some(Boolean);
     return {
       content,
       toolCalls,
@@ -1039,6 +1078,7 @@ async function callGeminiProtocol({ endpoint, apiKey, model, system, messages, t
         inputTokens: Number(data?.usageMetadata?.promptTokenCount || 0),
         outputTokens: Number(data?.usageMetadata?.candidatesTokenCount || 0),
       },
+      ...(hasGemRl ? { rateLimitHeaders: gemRl } : {}),
     };
   } finally {
     clearTimeout(timer);
@@ -1378,10 +1418,21 @@ async function callAnthropicProtocol({ endpoint, apiKey, model, system, messages
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);
+    const readAnthropicRateHeaders = (headers) => ({
+      limitRequests: headers.get("anthropic-ratelimit-requests-limit") || null,
+      remainingRequests: headers.get("anthropic-ratelimit-requests-remaining") || null,
+      resetRequests: headers.get("anthropic-ratelimit-requests-reset") || null,
+      limitTokens: headers.get("anthropic-ratelimit-tokens-limit") || null,
+      remainingTokens: headers.get("anthropic-ratelimit-tokens-remaining") || null,
+      resetTokens: headers.get("anthropic-ratelimit-tokens-reset") || null,
+      remainingInputTokens: headers.get("anthropic-ratelimit-input-tokens-remaining") || null,
+      remainingOutputTokens: headers.get("anthropic-ratelimit-output-tokens-remaining") || null,
+    });
     if (!res.ok || !data) {
       const err = new Error(`${data?.error?.message || "Błąd Anthropic API"} (${res.status})`);
       err.status = res.status;
       err.retryAfter = res.headers.get("retry-after") || undefined;
+      err.rateLimitHeaders = readAnthropicRateHeaders(res.headers);
       throw err;
     }
     let content = "";
@@ -1397,6 +1448,7 @@ async function callAnthropicProtocol({ endpoint, apiKey, model, system, messages
         inputTokens: Number(data?.usage?.input_tokens || 0),
         outputTokens: Number(data?.usage?.output_tokens || 0),
       },
+      rateLimitHeaders: readAnthropicRateHeaders(res.headers),
     };
   } finally {
     clearTimeout(timer);
@@ -1421,9 +1473,13 @@ export function createProviderPool({
   enableModalBridge = false,
   modalBillingVerifier = verifyModalPromoStatus,
   transientCooldownMs = 30_000,
+  quotaEngine: injectedQuotaEngine = null,
+  quotaDbPath = undefined,
 } = {}) {
   const hardware = detectHardwareProfile();
   const registry = { ...FORGE_PROVIDERS, ...customProviders };
+  const ownsQuotaEngine = !injectedQuotaEngine;
+  const quotaEngine = injectedQuotaEngine || createQuotaEngine(quotaDbPath ? { dbPath: quotaDbPath } : {});
   const cooldownUntil = new Map(); // providerId -> timestamp
   const deadModelUntil = new Map(); // `${providerId}/${model}` -> timestamp (TTL 6h)
   const authBlocked = new Set();
@@ -1431,6 +1487,20 @@ export function createProviderPool({
   const keyCursor = new Map(); // providerId -> round-robin index
   const rateLimitState = new Map(); // providerId -> ostatnie nagłówki limitów
   const sessionUsage = new Map(); // providerId -> { calls, successes, rateLimits, tokensIn, tokensOut, lastModel, lastCallAt }
+  // Odtwórz trwały stan z QuotaEngine (przeżywa restart :3220!)
+  for (const pid of Object.keys(registry)) {
+    const snap = quotaEngine.getProviderSnapshot(pid);
+    if (snap.cooldownUntilMs > Date.now()) {
+      cooldownUntil.set(pid, snap.cooldownUntilMs);
+    }
+    if (snap.rawHeaders) {
+      rateLimitState.set(pid, {
+        ...snap.rawHeaders,
+        isDailyLimit: snap.isDailyCooldown,
+        quotaResetAt: snap.cooldownUntilMs > Date.now() ? new Date(snap.cooldownUntilMs).toISOString() : null,
+      });
+    }
+  }
   const bumpSessionUsage = (providerId, { ok = true, rateLimited = false, tokensIn = 0, tokensOut = 0, model = null } = {}) => {
     const cur = sessionUsage.get(providerId) || {
       calls: 0,
@@ -1453,11 +1523,23 @@ export function createProviderPool({
   const DEAD_MODEL_TTL_MS = 6 * 3600_000;
   let openRouterFreeCache = { checkedAt: 0, models: [] };
   const modalBridge = createModalBridgeSession();
-  let cloudflareNeurons = { dayUtc: new Date().toISOString().slice(0, 10), used: 0, limit: 10_000, softCap: 9_500 };
-  let ollamaProbeCache = { checkedAt: 0, online: false, models: [], url: ollamaUrl || env.OLLAMA_URL || "http://127.0.0.1:11434" };
+  const initialCfSnap = quotaEngine.getProviderSnapshot("cloudflare");
+  let cloudflareNeurons = {
+    dayUtc: new Date().toISOString().slice(0, 10),
+    used: Number(initialCfSnap?.daily?.neuronsUsed || 0),
+    limit: 10_000,
+    softCap: 9_500,
+  };
+  let ollamaProbeCache = {
+    checkedAt: (env !== process.env && !ollamaUrl && !env?.OLLAMA_URL) ? Date.now() : 0,
+    online: false,
+    models: [],
+    url: ollamaUrl || env.OLLAMA_URL || "http://127.0.0.1:11434",
+  };
   let modalStatusCache = { checkedAt: 0, result: null };
 
   function isModelDead(providerId, modelId) {
+    if (quotaEngine.isModelDead(providerId, modelId)) return true;
     const k = `${providerId}/${modelId}`;
     const until = deadModelUntil.get(k);
     if (!until) return false;
@@ -1471,6 +1553,7 @@ export function createProviderPool({
   function markModelDead(providerId, modelId, ttlMs = DEAD_MODEL_TTL_MS) {
     if (!providerId || !modelId) return;
     deadModelUntil.set(`${providerId}/${modelId}`, Date.now() + ttlMs);
+    quotaEngine.markModelDead(providerId, modelId, ttlMs);
   }
 
   async function refreshOpenRouterFreeModels(force = false) {
@@ -1847,11 +1930,13 @@ export function createProviderPool({
 
     for (const spec of Object.values(registry)) {
       if (spec.deprecated) continue;
+      if (!quotaEngine.isProviderEnabled(spec.id)) continue;
       if (isBlockedByRepoPrivacy(spec, repoPrivacyPolicy, privacyAllowlist)) continue;
       if (spec.id === "cloudflare" && costPolicy === "zero_cost" && syncCloudflareDay().used >= cloudflareNeurons.softCap) continue;
       if (exclude.has(spec.id)) continue;
       if (authBlocked.has(spec.id) || billingBlocked.has(spec.id)) continue;
-      if ((cooldownUntil.get(spec.id) || 0) > now) continue;
+      const persistedSnap = quotaEngine.getProviderSnapshot(spec.id, { nowMs: now });
+      if ((cooldownUntil.get(spec.id) || 0) > now || persistedSnap.cooldownUntilMs > now) continue;
 
       const category = costCategoryOf(spec.costTier);
       if (allowedCatSet && !allowedCatSet.has(category)) continue;
@@ -1887,6 +1972,7 @@ export function createProviderPool({
       if (spec.protocol !== "custom" && !useModalBridge && (!key || !endpoint)) continue;
 
       let score = spec.rolePriority?.[role] ?? 70;
+      if (quotaEngine.isProviderPinned(spec.id)) score += 90;
       if (spec.id === "ollama" && (hardware.tier === "gpu_pro" || hardware.tier === "gpu_mid")) score += 20;
       if (role === "reviewer" && preferDifferentFrom && spec.id !== preferDifferentFrom) score += 22;
       if (role === "reviewer" && preferDifferentModelFrom && model !== String(preferDifferentModelFrom).replace(/^[^/]+\//, "")) score += 10;
@@ -2000,10 +2086,26 @@ export function createProviderPool({
 
     const errors = [];
     for (const cand of candidates) {
+      // Atomowa rezerwacja in-flight (chroni przed równoległym wyścigiem subagentów o ostatni request)
+      const leaseRes = cand.spec.protocol === "custom"
+        ? { ok: true, leaseId: null }
+        : quotaEngine.acquireQuotaLease({
+          providerId: cand.provider,
+          modelId: cand.model,
+          estimatedRequests: 1,
+          estimatedTokens: cand.provider === "ollama" ? 0 : 1200,
+          estimatedNeurons: cand.provider === "cloudflare" ? 80 : 0,
+        });
+      if (!leaseRes.ok) {
+        errors.push(`${cand.provider}/${cand.model}: ${leaseRes.reason}`);
+        continue;
+      }
+      const activeLeaseId = leaseRes.leaseId;
       const isPromo = costCategoryOf(cand.spec.costTier) === COST_CATEGORIES.PROMO_CREDITS;
       let reservedUsd = 0;
       if (isPromo) {
         if (!activeGovernor) {
+          if (activeLeaseId) quotaEngine.reconcileQuotaLease(activeLeaseId, { ok: false, status: 402, modelId: cand.model });
           errors.push(`${cand.provider}/${cand.model}: brak kontrolera budżetu kredytów promocyjnych.`);
           continue;
         }
@@ -2011,6 +2113,7 @@ export function createProviderPool({
           const check = activeGovernor.assertCanSpend(15, { reserve: true });
           reservedUsd = check?.reservedUsd || 0;
         } catch (budgetErr) {
+          if (activeLeaseId) quotaEngine.reconcileQuotaLease(activeLeaseId, { ok: false, status: 402, modelId: cand.model });
           errors.push(`${cand.provider}/${cand.model}: ${budgetErr instanceof Error ? budgetErr.message : String(budgetErr)}`);
           // Jeśli w puli są jeszcze darmowi kandydaci (np. lokalna Ollama), pozwól im przejąć zadanie!
           continue;
@@ -2140,6 +2243,31 @@ export function createProviderPool({
           const tokensTotal = (reply?.usage?.inputTokens || 0) + (reply?.usage?.outputTokens || 0);
           syncCloudflareDay().used += Math.max(10, Math.ceil(tokensTotal / 20));
         }
+        const cfDelta = cand.provider === "cloudflare"
+          ? Math.max(10, Math.ceil(((reply?.usage?.inputTokens || 0) + (reply?.usage?.outputTokens || 0)) / 20))
+          : 0;
+        if (activeLeaseId) {
+          quotaEngine.reconcileQuotaLease(activeLeaseId, {
+            ok: true,
+            status: 200,
+            modelId: activeModel,
+            tokensIn: reply?.usage?.inputTokens || 0,
+            tokensOut: reply?.usage?.outputTokens || 0,
+            neuronsUsedDelta: cfDelta,
+            rateLimitHeaders: reply?.rateLimitHeaders || null,
+          });
+        } else {
+          quotaEngine.recordOutcome({
+            providerId: cand.provider,
+            ok: true,
+            status: 200,
+            modelId: activeModel,
+            tokensIn: reply?.usage?.inputTokens || 0,
+            tokensOut: reply?.usage?.outputTokens || 0,
+            neuronsUsedDelta: cfDelta,
+            rateLimitHeaders: reply?.rateLimitHeaders || null,
+          });
+        }
         let promoUsage = null;
         if (isPromo && activeGovernor) {
           promoUsage = activeGovernor.recordUsage({
@@ -2188,6 +2316,9 @@ export function createProviderPool({
         const status = Number(e?.status || 0);
         const rateLimited = status === 429;
         bumpSessionUsage(cand.provider, { ok: false, rateLimited, model: cand.model || null });
+        let errCooldownUntil = 0;
+        let errIsDaily = false;
+        let errCooldownReason = null;
         if (rateLimited) {
           const resetInfo = parseUniversalRateLimitResetMs({
             providerId: cand.provider,
@@ -2197,9 +2328,13 @@ export function createProviderPool({
             resetTokens: e?.rateLimitHeaders?.resetTokens,
             errorText: `${e?.rawErrorBody || ""} ${e?.message || ""}`,
           });
+          errCooldownUntil = resetInfo.resetAtMs;
+          errIsDaily = resetInfo.isDailyLimit;
+          errCooldownReason = resetInfo.isDailyLimit ? "limit dzienny (RPD)" : "cooldown / limit RPM";
           cooldownUntil.set(cand.provider, resetInfo.resetAtMs);
           rateLimitState.set(cand.provider, {
             ...(rateLimitState.get(cand.provider) || {}),
+            ...(e?.rateLimitHeaders || {}),
             quotaResetAt: resetInfo.resetAtIso,
             isDailyLimit: resetInfo.isDailyLimit,
             resetSource: resetInfo.source,
@@ -2209,16 +2344,43 @@ export function createProviderPool({
           authBlocked.add(cand.provider);
         } else if (status === 402) {
           billingBlocked.add(cand.provider);
-          cooldownUntil.set(cand.provider, Date.now() + 24 * 3600_000);
+          errCooldownUntil = Date.now() + 24 * 3600_000;
+          errIsDaily = true;
+          errCooldownReason = "HTTP 402 — kwarantanna bilingowa";
+          cooldownUntil.set(cand.provider, errCooldownUntil);
         } else if (!signal?.aborted && (status === 0 || status >= 500) && transientCooldownMs > 0) {
           const isTimeoutAbort = e?.name === "AbortError" || /aborted|timeout/i.test(String(e?.message || ""));
           if (!(isTimeoutAbort && (cand.provider === "ollama" || candidates.length === 1))) {
             // Przejściowa awaria sieci / 5xx / pad serwera: krótki cooldown, żeby kolejna tura nie uderzała znów w martwego dostawcę!
-            cooldownUntil.set(cand.provider, Date.now() + transientCooldownMs);
+            errCooldownUntil = Date.now() + transientCooldownMs;
+            errCooldownReason = `przejściowy błąd (${status || "network"})`;
+            cooldownUntil.set(cand.provider, errCooldownUntil);
             if (cand.provider === "ollama") {
               ollamaProbeCache = { ...ollamaProbeCache, checkedAt: 0, online: false };
             }
           }
+        }
+        if (activeLeaseId) {
+          quotaEngine.reconcileQuotaLease(activeLeaseId, {
+            ok: false,
+            status,
+            modelId: cand.model || null,
+            rateLimitHeaders: e?.rateLimitHeaders || null,
+            cooldownUntilMs: errCooldownUntil,
+            isDailyLimit: errIsDaily,
+            cooldownReason: errCooldownReason,
+          });
+        } else {
+          quotaEngine.recordOutcome({
+            providerId: cand.provider,
+            ok: false,
+            status,
+            modelId: cand.model || null,
+            rateLimitHeaders: e?.rateLimitHeaders || null,
+            cooldownUntilMs: errCooldownUntil,
+            isDailyLimit: errIsDaily,
+            cooldownReason: errCooldownReason,
+          });
         }
         activeMemory?.recordModelOutcome({ provider: cand.provider, model: cand.model, role, ok: false, latencyMs, rateLimited });
         errors.push(`${cand.provider}/${cand.model}: ${e instanceof Error ? e.message : String(e)}`);
@@ -2396,16 +2558,7 @@ export function createProviderPool({
   }
 
   function getResetWindowLabelPl(providerId, keyPoolSize = 1) {
-    const pid = String(providerId || "").toLowerCase();
-    if (pid === "nvidia") return `Okno odnawia się na bieżąco co 60 s (~${Math.max(1, keyPoolSize) * 40} req/min dla ×${Math.max(1, keyPoolSize)})`;
-    if (pid === "cohere") return "Okno Trial odnawia się co 60 s (limit miesięczny ok. 1000 req)";
-    if (pid === "groq") return "Limity RPM co 60 s · reset dzienny (RPD) o 01:00 PL (00:00 UTC)";
-    if (pid === "openrouter") return "Limity RPM co 60 s · reset dzienny :free o 01:00 PL (00:00 UTC)";
-    if (pid === "gemini") return "Limity RPM co 60 s · reset dzienny RPD o 09:00 PL (00:00 PT)";
-    if (pid === "cloudflare") return "10 000 Neurons dziennie · reset o 01:00 PL (00:00 UTC)";
-    if (pid === "siliconflow") return "Okno darmowe odnawia się co 60 s";
-    if (pid === "ollama") return "Brak limitu (lokalnie / LAN, 0,00 PLN)";
-    return "Okno limitów odnawia się automatycznie";
+    return getDstAwareResetWindowLabelPl(providerId, keyPoolSize, Date.now());
   }
 
   function getQuotaTelemetry({
@@ -2415,7 +2568,8 @@ export function createProviderPool({
     overrideKeys = {},
   } = {}) {
     const now = Date.now();
-    const watchIds = ["nvidia", "cohere", "gemini", "groq", "openrouter", "siliconflow", "cloudflare", "ollama"];
+    // Projekt Omega 2147: obejmuje WSZYSTKICH aktywnych dostawców w rejestrze (nie tylko 8 wpisanych na sztywno).
+    const watchIds = Object.keys(registry).filter((id) => registry[id] && !registry[id].deprecated);
     const out = [];
     for (const id of watchIds) {
       const spec = registry[id];
@@ -2428,12 +2582,23 @@ export function createProviderPool({
         ? (ollamaProbeCache.online && ollamaProbeCache.models.length > 0)
         : keyPool.length > 0;
       const rl = rateLimitState.get(spec.id) || {};
-      const usage = sessionUsage.get(spec.id) || { calls: 0, successes: 0, rateLimits: 0, tokensIn: 0, tokensOut: 0, lastModel: null, lastCallAt: null };
-      const until = cooldownUntil.get(spec.id) || 0;
+      const qSnap = quotaEngine.getProviderSnapshot(spec.id, { keyPoolSize: keyPool.length || 1, nowMs: now });
+      const usage = sessionUsage.get(spec.id) || {
+        calls: qSnap.session.calls,
+        successes: qSnap.session.successes,
+        rateLimits: qSnap.session.rateLimits,
+        tokensIn: qSnap.session.tokensIn,
+        tokensOut: qSnap.session.tokensOut,
+        lastModel: qSnap.session.lastModel,
+        lastCallAt: qSnap.session.lastCallAtIso,
+      };
+      const until = Math.max(cooldownUntil.get(spec.id) || 0, qSnap.cooldownUntilMs || 0);
       const cooldownRemainingSec = until > now ? Math.max(1, Math.ceil((until - now) / 1000)) : 0;
 
       let status = "not_configured";
-      if (spec.id === "ollama") {
+      if (!qSnap.enabled) {
+        status = "disabled";
+      } else if (spec.id === "ollama") {
         status = hasKey ? "ready" : "not_configured";
       } else if (billingBlocked.has(spec.id)) {
         status = "billing_quarantine";
@@ -2449,28 +2614,39 @@ export function createProviderPool({
         return Number.isFinite(n) ? n : null;
       };
       const cfDay = spec.id === "cloudflare" ? syncCloudflareDay() : null;
+      const effectiveCfUsed = cfDay ? Math.max(cfDay.used, qSnap.daily?.neuronsUsed || 0) : 0;
 
       out.push({
         id: spec.id,
         label: spec.label,
+        costTier: spec.costTier,
         status,
         hasKey,
+        enabled: qSnap.enabled,
+        pinned: qSnap.pinned,
         keyPoolSize: spec.id === "ollama" ? (ollamaProbeCache.models?.length || 0) : keyPool.length,
-        remainingRequests: toNumOrNull(rl.remainingRequests),
-        limitRequests: toNumOrNull(rl.limitRequests),
-        remainingTokens: toNumOrNull(rl.remainingTokens),
-        limitTokens: toNumOrNull(rl.limitTokens),
-        cloudflareNeurons: cfDay ? { used: cfDay.used, limit: cfDay.limit, remaining: Math.max(0, cfDay.limit - cfDay.used) } : null,
-        sessionCalls: usage.calls,
-        sessionSuccesses: usage.successes,
-        sessionRateLimits: usage.rateLimits,
-        sessionTokens: usage.tokensIn + usage.tokensOut,
-        lastModel: usage.lastModel,
-        lastCallAt: usage.lastCallAt,
+        remainingRequests: qSnap.momentary.rpmRemaining ?? toNumOrNull(rl.remainingRequests),
+        limitRequests: qSnap.momentary.rpmLimit ?? toNumOrNull(rl.limitRequests),
+        remainingTokens: qSnap.momentary.tpmRemaining ?? toNumOrNull(rl.remainingTokens),
+        limitTokens: qSnap.momentary.tpmLimit ?? toNumOrNull(rl.limitTokens),
+        cloudflareNeurons: cfDay ? { used: effectiveCfUsed, limit: cfDay.limit, remaining: Math.max(0, cfDay.limit - effectiveCfUsed) } : null,
+        sessionCalls: Math.max(usage.calls, qSnap.session.calls),
+        sessionSuccesses: Math.max(usage.successes, qSnap.session.successes),
+        sessionRateLimits: Math.max(usage.rateLimits, qSnap.session.rateLimits),
+        sessionTokens: Math.max(usage.tokensIn + usage.tokensOut, qSnap.session.tokensIn + qSnap.session.tokensOut),
+        lastModel: usage.lastModel || qSnap.session.lastModel,
+        lastCallAt: usage.lastCallAt || qSnap.session.lastCallAtIso,
         cooldownRemainingSec,
-        resetAtIso: cooldownRemainingSec > 0 ? new Date(until).toISOString() : (rl.quotaResetAt || null),
-        isDailyLimit: Boolean(rl.isDailyLimit),
+        resetAtIso: cooldownRemainingSec > 0 ? new Date(until).toISOString() : (qSnap.daily.resetAtIso || rl.quotaResetAt || null),
+        isDailyLimit: Boolean(rl.isDailyLimit || qSnap.isDailyCooldown),
         resetWindowLabelPl: getResetWindowLabelPl(spec.id, keyPool.length),
+        // Omega 2147: rozdzielne wymiary, uczciwy % i etykieta wiarygodności
+        remainingPct: qSnap.remainingPct,
+        reliability: qSnap.reliability,
+        momentary: qSnap.momentary,
+        daily: qSnap.daily,
+        warsawReset: qSnap.daily.warsawReset,
+        rawHeaders: qSnap.rawHeaders,
       });
     }
     return out;
@@ -2478,11 +2654,14 @@ export function createProviderPool({
 
   return {
     hardware,
+    quotaEngine,
     probeOllama,
     probeModal,
     refreshOpenRouterFreeModels,
     getQuotaRenewalStatus,
     getQuotaTelemetry,
+    setProviderToggle: (pid, patch) => quotaEngine.setProviderToggle(pid, patch),
+    estimateMissionPreFlight: (opts) => quotaEngine.estimateMissionPreFlight(opts),
     getOllamaConfig,
     updateOllamaConfig,
     setRuntimeKey,
@@ -2490,7 +2669,10 @@ export function createProviderPool({
     selectCandidatesForRole,
     invokeForRole,
     registerCustomProvider,
-    close: () => modalBridge.close(),
+    close: () => {
+      modalBridge.close();
+      if (ownsQuotaEngine) quotaEngine.close();
+    },
   };
 }
 
@@ -2551,7 +2733,9 @@ export function resolveApexFrontierCascade({
     ok: true,
     mode,
     goalPreview: String(goal || "").slice(0, 120),
-    costPolicy: isPaid ? "allow_paid" : "zero_cost",
+    costPolicy: isPaid ? "allow_paid" : "subscription_only",
+    infinityMode: isPaid ? "HYBRID" : "SUBSCRIPTION",
+    outOfPocketPln: isPaid ? null : 0,
     userApprovedPaidRequired: isPaid,
     competitiveDualWorktree: isCompetitive,
     sessionBudgetCapUsd: isPaid ? safeCap : 0,

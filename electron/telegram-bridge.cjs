@@ -75,7 +75,7 @@ function createTelegramBridge(opts = {}) {
   const captureScreenPngBuffer = opts.captureScreenPngBuffer;
   const onIncomingCommand = opts.onIncomingCommand;
 
-  let cfg = { token: "", enabled: false, allowedChatIds: [] };
+  let cfg = { token: "", enabled: false, allowedChatIds: [], forgeNotificationsEnabled: false };
   let pairCode = null; // { code, expiresAt }
   let running = false;
   let pollTimer = null;
@@ -84,6 +84,8 @@ function createTelegramBridge(opts = {}) {
   let processedCount = 0;
   let lastError = "";
   let startedAt = 0;
+  let lastForgeState = "";
+  let lastForgeNeedsYou = 0;
 
   function loadConfig() {
     try {
@@ -96,6 +98,7 @@ function createTelegramBridge(opts = {}) {
             allowedChatIds: Array.isArray(raw.allowedChatIds)
               ? raw.allowedChatIds.map((x) => String(x)).filter(Boolean)
               : [],
+            forgeNotificationsEnabled: Boolean(raw.forgeNotificationsEnabled),
           };
         }
       }
@@ -127,6 +130,7 @@ function createTelegramBridge(opts = {}) {
       ok: true,
       configured: Boolean(cfg.token),
       enabled: Boolean(cfg.enabled),
+      forgeNotificationsEnabled: Boolean(cfg.forgeNotificationsEnabled),
       running: Boolean(running),
       pairedChatCount: cfg.allowedChatIds.length,
       maskedBotHint: maskTokenHint(cfg.token),
@@ -154,6 +158,9 @@ function createTelegramBridge(opts = {}) {
     }
     if (typeof input.enabled === "boolean") {
       cfg.enabled = input.enabled;
+    }
+    if (typeof input.forgeNotificationsEnabled === "boolean") {
+      cfg.forgeNotificationsEnabled = input.forgeNotificationsEnabled;
     }
     if (input.clearPaired === true) {
       cfg.allowedChatIds = [];
@@ -387,6 +394,43 @@ function createTelegramBridge(opts = {}) {
     return status();
   }
 
+  /**
+   * Wysyła powiadomienie Forge WYŁĄCZNIE gdy `forgeNotificationsEnabled === true`
+   * i WYŁĄCZNIE w 3 sytuacjach: koniec kolejki (`done`), czeka na klik (`needsYou > 0`),
+   * albo zadziałał bezpiecznik (`stopped_safe`). Nigdy nie wysyła prywatnych ścieżek ani sekretów.
+   */
+  async function notifyForgeBeaconTransition(beacon) {
+    if (!beacon || typeof beacon !== "object") return { sent: false, reason: "invalid_beacon" };
+    if (!cfg.forgeNotificationsEnabled) return { sent: false, reason: "disabled_by_default" };
+    const st = String(beacon.state || "");
+    const needs = Number(beacon.needsYou?.count || 0);
+    const transitionedDone = st === "done" && lastForgeState !== "done";
+    const transitionedStoppedSafe = st === "stopped_safe" && lastForgeState !== "stopped_safe";
+    const transitionedNeedsYou = needs > 0 && needs > lastForgeNeedsYou;
+    lastForgeState = st;
+    lastForgeNeedsYou = needs;
+    if (!transitionedDone && !transitionedStoppedSafe && !transitionedNeedsYou) {
+      return { sent: false, reason: "no_notifiable_transition" };
+    }
+    const clean = (v) => String(v || "")
+      .replace(/\/home\/[^\s"'`]+/g, "<katalog>")
+      .replace(/[A-Za-z]:\\[^\s"'`]+/g, "<katalog>")
+      .replace(/\b(?:sk-|AIza|gsk_|nvapi-|Bearer\s+)[A-Za-z0-9._-]+/gi, "[REDACTED]");
+    let msg = "";
+    if (transitionedStoppedSafe) {
+      msg = `Forge — zadziałał bezpiecznik: ${clean(beacon.doingPl).slice(0, 180)} (koszt: ${clean(beacon.engine?.costPl || "0,00 zł")}).`;
+    } else if (transitionedDone) {
+      msg = `Forge — kolejka ukończona (${clean(beacon.counts?.completed ?? 0)} gotowe, ${needs} czeka na Twój klik, koszt: ${clean(beacon.engine?.costPl || "0,00 zł")}).`;
+    } else {
+      msg = `Forge — ${clean(beacon.needsYou?.reasonPl || "zmiana czeka na Twój klik")} (koszt: ${clean(beacon.engine?.costPl || "0,00 zł")}).`;
+    }
+    if (!cfg.token || !cfg.allowedChatIds.length) {
+      return { sent: false, reason: "no_owner_chat", message: msg };
+    }
+    await sendOwnerMessage(msg);
+    return { sent: true, event: transitionedStoppedSafe ? "stopped_safe" : transitionedDone ? "done" : "needs_you", message: msg };
+  }
+
   return {
     status,
     configure,
@@ -394,6 +438,7 @@ function createTelegramBridge(opts = {}) {
     stop,
     generatePairCode,
     sendOwnerMessage,
+    notifyForgeBeaconTransition,
     replyToChat: sendText,
     handleIncomingUpdate,
   };

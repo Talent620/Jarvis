@@ -21,6 +21,9 @@ import { atomicWriteFile, redactDeep, safeEqual, sanitizeChildEnv } from "./secu
 import { buildRepoMap, scanRepository } from "./repo-intel.mjs";
 import { createExperienceMemory } from "./memory.mjs";
 import { createProviderPool, resolveApexFrontierCascade } from "./providers.mjs";
+import { createInfinityRouter } from "./infinity-router.mjs";
+import { probeBubblewrapSupport } from "./workspace.mjs";
+import { buildForgeBeaconStatus, createBeaconEtaStore } from "./beacon.mjs";
 import {
   inspectRecentForgeCommits,
   safeRevertForgeCommit,
@@ -238,6 +241,12 @@ export function createForgeServer({
     runtimeKeys: serverRuntimeKeys,
     memory: createExperienceMemory(rootDefault),
   });
+  const infinityRouter = createInfinityRouter({
+    initialMode: "FREE_LOCK",
+    providerPool: pool,
+    quotaEngine: pool.quotaEngine || null,
+    getHarnesses: getRoutingHarnesses,
+  });
   const ollamaConfigPath = path.join(rootDefault, ".jarvis-forge", "ollama-custom.json");
   let ollamaPullState = { status: "idle", model: null, message: "", startedAt: null, finishedAt: null };
   const loadPersistedOllamaConfig = () => {
@@ -284,12 +293,36 @@ export function createForgeServer({
   };
 
   const sharedMemory = createExperienceMemory(rootDefault);
+  const etaStore = createBeaconEtaStore(rootDefault);
+  const buildBeaconNow = () => {
+    const qStatus = nonstopQueue.getStatus();
+    const effCostPolicy = infinityRouter.getMode() === "LOCAL_ONLY"
+      ? "local_only"
+      : (infinityRouter.getMode() === "SUBSCRIPTION"
+        ? "subscription_only"
+        : (infinityRouter.getMode() === "HYBRID" ? "allow_paid" : "zero_cost"));
+    const providersTelemetry = typeof pool.getQuotaTelemetry === "function"
+      ? pool.getQuotaTelemetry({ costPolicy: effCostPolicy })
+      : [];
+    const hud = infinityRouter.buildHudSnapshot({ providersTelemetry });
+    const latestRun = [...activeRuns.keys()].length > 0
+      ? createForgeStore(rootDefault).loadRun([...activeRuns.keys()][0])
+      : null;
+    return buildForgeBeaconStatus({
+      repoRoot: rootDefault,
+      queueStatus: qStatus,
+      activeRun: latestRun,
+      hudSnapshot: hud,
+      etaStore,
+    });
+  };
   const freeMeshRunner = async ({
     goal,
     worktreePath,
     timeoutMs = 210_000,
     task = null,
     preferredRoleModelPivot = false,
+    signal = null,
     onEvent = null,
   }) => {
     try {
@@ -313,6 +346,7 @@ export function createForgeServer({
         maxRepairCycles: 2,
         maxDurationMs: Math.min(240_000, Math.max(30_000, Number(timeoutMs) || 210_000)),
         verifyCommands: targetedVerify,
+        signal,
         onEvent: (ev) => onEvent?.(ev),
       });
       const ok = resRun.status === "completed";
@@ -352,6 +386,7 @@ export function createForgeServer({
     repoRoot: rootDefault,
     providerPool: pool,
     memory: sharedMemory,
+    etaStore,
     freeMeshRunner,
     hasUserActiveRun: () => activeRuns.size > 0,
     autoStartScheduler: !process.env.VITEST && !injectedPool,
@@ -850,6 +885,71 @@ export function createForgeServer({
         return;
       }
 
+      if (req.method === "POST" && pathname === "/api/nonstop-queue/reset-breaker") {
+        sendJson(req, res, 200, nonstopQueue.resetSafetyBreaker());
+        return;
+      }
+
+      // --- KARTY ZMIAN I POCZEKALNIA (ETAP 3) ---
+      if (req.method === "GET" && pathname === "/api/changes") {
+        sendJson(req, res, 200, nonstopQueue.listChangeCards());
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/changes/apply") {
+        const body = await readJsonBody(req);
+        const out = await nonstopQueue.applyChangeCard(String(body.taskId || ""));
+        sendJson(req, res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/changes/discard") {
+        const body = await readJsonBody(req);
+        const out = nonstopQueue.discardChangeCard(String(body.taskId || ""));
+        sendJson(req, res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/changes/revert") {
+        const body = await readJsonBody(req);
+        const sha = String(body.sha || "").trim();
+        const taskId = String(body.taskId || "").trim();
+        if (sha) {
+          const rev = safeRevertForgeCommit(rootDefault, sha);
+          if (!rev.ok) {
+            sendJson(req, res, 400, rev);
+            return;
+          }
+        }
+        const out = nonstopQueue.markChangeReverted(taskId, sha || null);
+        sendJson(req, res, 200, out);
+        return;
+      }
+
+      // --- DARMOWY TEST WSZYSTKICH POŁĄCZEŃ (0,00 PLN) ---
+      if (req.method === "POST" && pathname === "/api/quota/ping-all") {
+        const results = [];
+        const oll = await pool.probeOllama(true).catch(() => ({ online: false, models: [] }));
+        results.push({
+          id: "ollama",
+          label: "Twój komputer (Ollama)",
+          ok: Boolean(oll.online && (oll.models || []).length > 0),
+          detailPl: oll.online ? `Działa (${(oll.models || []).length} modeli, 0,00 zł)` : "Niedostępna",
+        });
+        const matrix = await pool.getProviderMatrix({ costPolicy: "zero_cost", probeLocal: false }).catch(() => []);
+        for (const p of matrix) {
+          if (p.id === "ollama" || p.deprecated) continue;
+          results.push({
+            id: p.id,
+            label: p.label,
+            ok: p.status === "ready",
+            detailPl: p.status === "ready" ? "Gotowy (klucz obecny, 0,00 zł)" : (p.status === "not_configured" ? "Niepodłączony (brak klucza)" : p.statusReason || p.status),
+          });
+        }
+        sendJson(req, res, 200, { ok: true, results, checkedAt: new Date().toISOString() });
+        return;
+      }
+
       // --- MODEL NADZORUJĄCY (OBSERVER / CRITIC) & PAMIĘĆ KOGNITYWNA ---
       if (req.method === "GET" && pathname === "/api/supervisor/status") {
         const snap = createExperienceMemory(rootDefault).getSnapshot();
@@ -1195,6 +1295,161 @@ export function createForgeServer({
         const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
         const mem = createExperienceMemory(targetRepo);
         sendJson(req, res, 200, { ok: true, repoRoot: targetRepo, memory: mem.getSnapshot() });
+        return;
+      }
+
+      // --- OMEGA 2147: NEURAL FUEL QUOTA HUD, INFINITY ROUTER & SECOND BRAIN FTS5 ---
+      if (req.method === "GET" && pathname === "/api/quota/hud") {
+        const targetRepo = urlObj.searchParams.get("path") ? resolveRepoRoot(urlObj.searchParams.get("path")) : rootDefault;
+        const guardCfg = loadGuardrailConfig(targetRepo);
+        const effCostPolicy = infinityRouter.getMode() === "LOCAL_ONLY"
+          ? "local_only"
+          : (infinityRouter.getMode() === "SUBSCRIPTION"
+            ? "subscription_only"
+            : (infinityRouter.getMode() === "HYBRID" ? "allow_paid" : "zero_cost"));
+        const providersTelemetry = typeof pool.getQuotaTelemetry === "function"
+          ? pool.getQuotaTelemetry({
+            costPolicy: effCostPolicy,
+            repoPrivacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+            privacyAllowlist: guardCfg.privacyAllowlist,
+          })
+          : [];
+        const bwrap = probeBubblewrapSupport();
+        const hud = infinityRouter.buildHudSnapshot({
+          providersTelemetry,
+          privacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+          sandboxStatus: {
+            supported: bwrap.supported,
+            mode: bwrap.supported ? "bwrap_isolated" : "policy_only_degraded",
+            reason: bwrap.reason,
+          },
+        });
+        sendJson(req, res, 200, hud);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/quota/mode") {
+        const body = await readJsonBody(req);
+        const out = infinityRouter.setMode(body.mode);
+        sendJson(req, res, out.ok ? 200 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/quota/provider-toggle") {
+        const body = await readJsonBody(req);
+        const pid = String(body.providerId || "").trim().toLowerCase();
+        if (!pid || typeof pool.setProviderToggle !== "function") {
+          sendJson(req, res, 400, { ok: false, error: "Brak providerId lub nieobsługiwany silnik limitów." });
+          return;
+        }
+        const upd = pool.setProviderToggle(pid, {
+          enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
+          pinned: typeof body.pinned === "boolean" ? body.pinned : undefined,
+        });
+        sendJson(req, res, 200, { ok: true, ...upd });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/quota/preflight") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const guardCfg = loadGuardrailConfig(targetRepo);
+        const providersTelemetry = typeof pool.getQuotaTelemetry === "function"
+          ? pool.getQuotaTelemetry({
+            costPolicy: infinityRouter.getMode() === "LOCAL_ONLY" ? "local_only" : (infinityRouter.getMode() === "HYBRID" ? "allow_paid" : "zero_cost"),
+            repoPrivacyPolicy: guardCfg.repoPrivacyPolicy || "eea_safe_free",
+          })
+          : [];
+        const estimate = typeof pool.estimateMissionPreFlight === "function"
+          ? pool.estimateMissionPreFlight({
+            goal: String(body.goal || ""),
+            targetFilesCount: Number(body.targetFilesCount) || 1,
+            difficultyScore: Number(body.difficultyScore) || 45,
+            infinityMode: infinityRouter.getMode(),
+            providersTelemetry,
+          })
+          : { ok: false, error: "Brak estymatora Pre-Flight." };
+        sendJson(req, res, 200, estimate);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/status/now") {
+        sendJson(req, res, 200, { ok: true, ...buildBeaconNow() });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/status/stream") {
+        if (sseClients.size >= MAX_SSE_CLIENTS) {
+          res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "5", ...corsHeaders(req) });
+          res.end(JSON.stringify({ ok: false, error: "Przekroczono limit równoległych strumieni SSE." }));
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+          ...corsHeaders(req),
+        });
+        const writeBeacon = () => {
+          if (res.writableEnded || res.destroyed) return;
+          try {
+            res.write(`event: beacon\ndata: ${JSON.stringify(redactDeep(buildBeaconNow()).value)}\n\n`);
+          } catch { /* ignore */ }
+        };
+        writeBeacon();
+        const beaconTimer = setInterval(writeBeacon, 2000);
+        const client = { res, runId: "__beacon__", keepAlive: beaconTimer };
+        sseClients.add(client);
+        const cleanup = () => { clearInterval(beaconTimer); sseClients.delete(client); };
+        req.on("close", cleanup);
+        res.on("close", cleanup);
+        res.on("error", cleanup);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/memory/entries") {
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        const mem = createExperienceMemory(targetRepo);
+        const entries = mem.listEntries({
+          kind: urlObj.searchParams.get("kind") || null,
+          privacy: urlObj.searchParams.get("privacy") || null,
+          query: urlObj.searchParams.get("query") || "",
+          limit: Number(urlObj.searchParams.get("limit")) || 50,
+        });
+        sendJson(req, res, 200, { ok: true, ftsKind: mem.ftsKind || "none", entries });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/memory/entries") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const mem = createExperienceMemory(targetRepo);
+        const out = mem.upsertCustomEntry({
+          id: body.id || null,
+          kind: body.kind || "note",
+          title: body.title || "",
+          body: body.body || "",
+          files: Array.isArray(body.files) ? body.files : [],
+          privacy: body.privacy || "repo_local",
+        });
+        sendJson(req, res, out.ok ? 201 : 400, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/memory/delete") {
+        const body = await readJsonBody(req);
+        const targetRepo = body.repoPath ? resolveRepoRoot(body.repoPath) : rootDefault;
+        const mem = createExperienceMemory(targetRepo);
+        const out = mem.deleteEntry(String(body.id || ""));
+        sendJson(req, res, 200, out);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/memory/export") {
+        const targetRepo = resolveRepoRoot(urlObj.searchParams.get("path"));
+        const mem = createExperienceMemory(targetRepo);
+        const includePrivate = urlObj.searchParams.get("includePrivate") === "1";
+        sendJson(req, res, 200, { ok: true, bundle: mem.exportBundle({ includePrivate }) });
         return;
       }
 
@@ -1704,7 +1959,7 @@ export function createForgeServer({
     }
   }
 
-  return { server, start, close, token, pool };
+  return { server, start, close, token, pool, infinityRouter };
 }
 
 // Bezpośrednie uruchomienie: `node forge/server.mjs`

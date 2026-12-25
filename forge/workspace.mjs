@@ -467,7 +467,155 @@ export function condenseCommandOutput(stdout, stderr, maxChars = 6000) {
   return `${redacted.slice(0, headLen)}\n\n... [skondensowano ${redacted.length - headLen - tailLen} znaków] ...\n\n${redacted.slice(-tailLen)}`;
 }
 
-/** Bezpieczne uruchomienie procesu potomnego pod polityką capability-based, z oczyszczonym env i zabijaniem grupy procesów. */
+let _bwrapProbeCache = null;
+
+/**
+ * Jednorazowa sonda możliwości kernelowych Bubblewrap (`bwrap`) z `--unshare-net`.
+ * Nigdy nie udaje izolacji: gdy jądro lub AppArmor blokuje unprivileged userns,
+ * zwraca `{ supported: false, reason }` i `runSafeProcess` raportuje `policy_only_degraded`.
+ */
+export function probeBubblewrapSupport(forceRefresh = false) {
+  if (_bwrapProbeCache && !forceRefresh) return _bwrapProbeCache;
+  if (process.platform !== "linux") {
+    _bwrapProbeCache = { supported: false, binaryPath: null, reason: `Platforma ${process.platform} nie używa bwrap.` };
+    return _bwrapProbeCache;
+  }
+  const binaryPath = "/usr/bin/bwrap";
+  if (!fs.existsSync(binaryPath)) {
+    _bwrapProbeCache = { supported: false, binaryPath: null, reason: "Brak pliku /usr/bin/bwrap." };
+    return _bwrapProbeCache;
+  }
+  const probeArgs = [
+    "--ro-bind", "/usr", "/usr",
+    "--ro-bind", "/lib", "/lib",
+    "--ro-bind-try", "/lib64", "/lib64",
+    ...(isSymlink("/bin") ? ["--symlink", "usr/bin", "/bin"] : ["--ro-bind-try", "/bin", "/bin"]),
+    ...(isSymlink("/sbin") ? ["--symlink", "usr/sbin", "/sbin"] : ["--ro-bind-try", "/sbin", "/sbin"]),
+    "--proc", "/proc",
+    "--dev", "/dev",
+    "--unshare-net",
+    "/usr/bin/true",
+  ];
+  try {
+    const res = spawnSync(binaryPath, probeArgs, { timeout: 1500, stdio: "ignore" });
+    if (res.status === 0) {
+      _bwrapProbeCache = { supported: true, binaryPath, reason: "bwrap + --unshare-net aktywne" };
+    } else {
+      _bwrapProbeCache = {
+        supported: false,
+        binaryPath,
+        reason: `bwrap niedostępny w tym jądrze/AppArmor (exit=${res.status ?? -1}).`,
+      };
+    }
+  } catch (err) {
+    _bwrapProbeCache = {
+      supported: false,
+      binaryPath,
+      reason: `bwrap probe error: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  return _bwrapProbeCache;
+}
+
+function isSymlink(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function resolveRealDirSafe(p) {
+  try {
+    if (!p || !fs.existsSync(p)) return null;
+    const real = fs.realpathSync(p);
+    return fs.statSync(real).isDirectory() ? real : path.dirname(real);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Zbuduj wywołanie procesu potomnego wewnątrz prawdziwego sandboxa `bwrap` (FS + sieć).
+ * System plików hosta jest tylko do odczytu; zapis dozwolony wyłącznie w `workRoot` i izolowanym `/tmp`.
+ */
+export function buildBubblewrapInvocation(cmd, argList = [], { cwd, repoRoot, allowNetwork = false, disableSandbox = false } = {}) {
+  if (disableSandbox) {
+    return { command: cmd, args: argList, sandboxMode: "policy_only_degraded", networkIsolated: false, sandboxReason: "sandbox jawnie wyłączony" };
+  }
+  const probe = probeBubblewrapSupport();
+  if (!probe.supported) {
+    return { command: cmd, args: argList, sandboxMode: "policy_only_degraded", networkIsolated: false, sandboxReason: probe.reason };
+  }
+  const workRoot = path.resolve(repoRoot || cwd || process.cwd());
+  const absCwd = path.resolve(cwd || workRoot);
+  const bwrapArgs = [
+    "--die-with-parent",
+    "--ro-bind", "/usr", "/usr",
+    "--ro-bind", "/lib", "/lib",
+    "--ro-bind-try", "/lib64", "/lib64",
+    ...(isSymlink("/bin") ? ["--symlink", "usr/bin", "/bin"] : ["--ro-bind-try", "/bin", "/bin"]),
+    ...(isSymlink("/sbin") ? ["--symlink", "usr/sbin", "/sbin"] : ["--ro-bind-try", "/sbin", "/sbin"]),
+    "--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
+    "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+    "--ro-bind-try", "/etc/localtime", "/etc/localtime",
+    "--ro-bind-try", "/etc/ssl", "/etc/ssl",
+    "--ro-bind-try", "/etc/passwd", "/etc/passwd",
+    "--ro-bind-try", "/etc/group", "/etc/group",
+    "--proc", "/proc",
+    "--dev", "/dev",
+    "--tmpfs", "/tmp",
+  ];
+  if (!allowNetwork) {
+    bwrapArgs.push("--unshare-net");
+  }
+  // Upewnij się, że node (np. z nvm) oraz katalogi realnych symlinków node_modules (worktree) są dostępne read-only.
+  const roDirs = new Set();
+  const execDir = resolveRealDirSafe(path.dirname(process.execPath));
+  if (execDir && !execDir.startsWith("/usr/") && execDir !== "/usr") roDirs.add(execDir);
+  if (path.isAbsolute(cmd)) {
+    const cmdDir = resolveRealDirSafe(path.dirname(cmd));
+    if (cmdDir && !cmdDir.startsWith("/usr/") && cmdDir !== "/usr") roDirs.add(cmdDir);
+  }
+  const wtNodeModules = path.join(workRoot, "node_modules");
+  if (isSymlink(wtNodeModules)) {
+    const realNm = resolveRealDirSafe(wtNodeModules);
+    if (realNm) roDirs.add(realNm);
+  }
+  const cwdNodeModules = path.join(absCwd, "node_modules");
+  if (cwdNodeModules !== wtNodeModules && isSymlink(cwdNodeModules)) {
+    const realCwdNm = resolveRealDirSafe(cwdNodeModules);
+    if (realCwdNm) roDirs.add(realCwdNm);
+  }
+  for (const dir of roDirs) {
+    bwrapArgs.push("--ro-bind-try", dir, dir);
+  }
+  // Pamiętaj o odizolowanym HOME w tmpfs, ale udostępnij `workRoot` read-write
+  if (process.env.HOME && fs.existsSync(process.env.HOME)) {
+    bwrapArgs.push("--tmpfs", process.env.HOME);
+  }
+  bwrapArgs.push("--bind", workRoot, workRoot);
+  if (absCwd !== workRoot && absCwd.startsWith(workRoot + path.sep)) {
+    bwrapArgs.push("--chdir", absCwd);
+  } else {
+    bwrapArgs.push("--chdir", workRoot);
+  }
+  // Jeśli w workRoot istnieje prawdziwy plik .env, nie pozwól subprocesowi go odczytać
+  const envFile = path.join(workRoot, ".env");
+  if (fs.existsSync(envFile) && !isSymlink(envFile)) {
+    bwrapArgs.push("--ro-bind", "/dev/null", envFile);
+  }
+  bwrapArgs.push("--", cmd, ...argList);
+  return {
+    command: probe.binaryPath,
+    args: bwrapArgs,
+    sandboxMode: "bwrap_isolated",
+    networkIsolated: !allowNetwork,
+    sandboxReason: probe.reason,
+  };
+}
+
+/** Bezpieczne uruchomienie procesu potomnego pod polityką capability-based, sandboxem bwrap, oczyszczonym env i zabijaniem grupy procesów. */
 export function runSafeProcess(command, args = [], opts = {}) {
   const policy = evaluateCommandPolicy(command, args, opts.repoRoot || opts.cwd || null);
   if (!policy.ok) {
@@ -480,11 +628,19 @@ export function runSafeProcess(command, args = [], opts = {}) {
       timedOut: false,
       policyDenied: true,
       policyRule: policy.rule,
+      sandboxMode: "policy_denied",
+      networkIsolated: true,
     });
   }
 
-  const cmd = policy.command;
-  const argList = policy.args;
+  const wrapped = buildBubblewrapInvocation(policy.command, policy.args, {
+    cwd: opts.cwd,
+    repoRoot: opts.repoRoot || opts.cwd,
+    allowNetwork: opts.allowNetwork === true,
+    disableSandbox: opts.disableSandbox === true,
+  });
+  const cmd = wrapped.command;
+  const argList = wrapped.args;
   const timeoutMs = Math.min(300_000, Math.max(1000, opts.timeoutMs ?? 90_000));
   const startedAt = Date.now();
 
@@ -495,7 +651,7 @@ export function runSafeProcess(command, args = [], opts = {}) {
     let settled = false;
 
     const child = spawn(cmd, argList, {
-      cwd: opts.cwd,
+      cwd: wrapped.sandboxMode === "bwrap_isolated" ? undefined : opts.cwd,
       shell: false,
       detached: process.platform !== "win32",
       windowsHide: true,
@@ -527,6 +683,8 @@ export function runSafeProcess(command, args = [], opts = {}) {
         stderr: redactSecrets(finalStderr).text,
         durationMs: Date.now() - startedAt,
         timedOut,
+        sandboxMode: wrapped.sandboxMode,
+        networkIsolated: wrapped.networkIsolated,
       });
     };
 
@@ -1422,6 +1580,8 @@ export function createForgeWorkspace({ repoRoot, runId, storageDir, protectedPat
           durationMs: res.durationMs,
           timedOut: res.timedOut,
           policyDenied: Boolean(res.policyDenied),
+          sandboxMode: res.sandboxMode || "policy_only_degraded",
+          networkIsolated: Boolean(res.networkIsolated),
           output: execOpts.rawOutput ? condensed : framed.wrapped,
           ...(framed.detections.length ? { promptInjectionDetected: framed.detections } : {}),
           ...(errorInfo ? { errorSignature: errorInfo.signature, errorSummary: errorInfo.summary, errorFiles: errorInfo.files } : {}),

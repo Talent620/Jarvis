@@ -20,6 +20,7 @@ export const FORGE_MODEL_CATALOG = [
     speedLabelPl: "⚡ Błyskawiczny",
     complexityFit: "simple_medium",
     supportsWorktreeWrite: true,
+    supportsIndependentReview: true,
     bestForPl: "Codzienne pisanie funkcji TypeScript/JS/Python, szybkie poprawki w 1–3 plikach, dopisywanie testów jednostkowych i praca w tle w Git worktree za 0 zł.",
     avoidWhenPl: "Bardzo rozległe przebudowy architektury obejmujące >8 powiązanych modułów lub subtelne wyścigi wielowątkowe.",
     examplesPl: ["Popraw walidację pola i dodaj test", "Dodaj prosty helper ES2019"],
@@ -54,6 +55,7 @@ export const FORGE_MODEL_CATALOG = [
     speedLabelPl: "⚙ Zespół 4-rolny",
     complexityFit: "medium",
     supportsWorktreeWrite: true,
+    supportsIndependentReview: true,
     bestForPl: "Pełny autonomiczny cykl Plan → Kod → Testy → Niezależna Recenzja Cross-Model (Cohere Command-A) z checkpointami i auto-rollbackiem przy koszcie 0.00 PLN.",
     avoidWhenPl: "Błyskawiczne pytania tylko do odczytu (użyj szybszego trybu Read-Only CLI).",
     examplesPl: ["Zbuduj nową funkcję z testami za 0 zł", "Napraw regresję z automatycznym rollbackiem"],
@@ -88,6 +90,7 @@ export const FORGE_MODEL_CATALOG = [
     speedLabelPl: "🧠 Flagowy Architekt",
     complexityFit: "hard",
     supportsWorktreeWrite: true,
+    supportsIndependentReview: true,
     bestForPl: "Najtrudniejsza architektura wieloplikowa, głębokie i nieoczywiste błędy systemowe, audyty bezpieczeństwa IPC/OAuth, trudne wyścigi asynchroniczne.",
     avoidWhenPl: "Drobne zmiany kosmetyczne lub proste skrypty pomocnicze (wolniejszy głębszy namysł).",
     examplesPl: ["Audyt bezpieczeństwa mostu IPC/OAuth", "Złożona architektura wielomodułowa"],
@@ -156,6 +159,7 @@ export const FORGE_MODEL_CATALOG = [
     speedLabelPl: "🔍 Sandbox & Code Review",
     complexityFit: "review_medium",
     supportsWorktreeWrite: true,
+    supportsIndependentReview: true,
     bestForPl: "Rygorystyczny Code Review zmian Git (codex review), wykrywanie ukrytych regresji w diffach oraz autonomiczne zadania w izolowanym sandboxie.",
     avoidWhenPl: "Zadania wymagające specyficznego modelu Claude lub pracy offline.",
     examplesPl: ["Code review ostatnich zmian Git", "Sprawdź regresje w diffie"],
@@ -272,42 +276,40 @@ function foldPl(raw) {
  * Deterministyczny klasyfikator intencji zadania programistycznego.
  */
 export function classifyCodingIntent(goal, preferIndependentReview = false) {
-  if (preferIndependentReview) {
-    const reviewModels = FORGE_MODEL_CATALOG.filter(model => model.supportsIndependentReview);
-    if (reviewModels.length > 0) {
-      return reviewModels[0].id;
-    }
-  }
+  const preferredReviewerModelId = preferIndependentReview
+    ? (FORGE_MODEL_CATALOG.find((model) => model.supportsIndependentReview)?.id || null)
+    : null;
+  const withReviewer = (res) => (preferredReviewerModelId ? { ...res, preferredReviewerModelId } : res);
 
   const f = foldPl(goal);
   if (!f.trim()) {
-    return { id: "feature_build", labelPl: "Budowa funkcji i testów" };
+    return withReviewer({ id: "feature_build", labelPl: "Budowa funkcji i testów" });
   }
   if (/(porownaj|arena|trzy modele|3 modele|kilka podejsc|zderz diagnoz)/.test(f)) {
-    return { id: "compare_arena", labelPl: "Porównanie wielu modeli (Arena)" };
+    return withReviewer({ id: "compare_arena", labelPl: "Porównanie wielu modeli (Arena)" });
   }
   if (/(code review|przejrzyj diff|przejrzyj zmiany|ocen kod|recenzj|sprawdz commit|\breview\b)/.test(f)) {
-    return { id: "code_review", labelPl: "Code Review i audyt zmian" };
+    return withReviewer({ id: "code_review", labelPl: "Code Review i audyt zmian" });
   }
   if (/(bezpieczenstw|sekret|wyciek|\bxss\b|injection|\boauth\b|\bipc\b|uprawnieni|audyt)/.test(f)) {
-    return { id: "security_audit", labelPl: "Audyt bezpieczeństwa i uprawnień" };
+    return withReviewer({ id: "security_audit", labelPl: "Audyt bezpieczeństwa i uprawnień" });
   }
   if (/(literowk|komentarz|zmien nazw|drobna poprawk|ustaw wartosc|szybka poprawk)/.test(f)) {
-    return { id: "quick_edit", labelPl: "Szybka poprawka / 1 plik" };
+    return withReviewer({ id: "quick_edit", labelPl: "Szybka poprawka / 1 plik" });
   }
   if (/(napraw|\bblad\b|\bbug\b|crash|stack trace|nie dziala|regresj|wyscig|race condition|failing|wyjatek)/.test(f)) {
-    return { id: "bug_hunt", labelPl: "Diagnoza i naprawa błędu" };
+    return withReviewer({ id: "bug_hunt", labelPl: "Diagnoza i naprawa błędu" });
   }
   if (/(architektur|orkiestracj|wieloplikow|podsystem|algorytm|wydajnosc|optymalizacj|migracj|parser)/.test(f)) {
-    return { id: "architecture", labelPl: "Architektura i głęboka przebudowa" };
+    return withReviewer({ id: "architecture", labelPl: "Architektura i głęboka przebudowa" });
   }
   if (/(interfejs|wyglad|komponent|widok|panel|\bcss\b|\bstyl\b|zakladk|uklad|matrix|\bui\b|\bux\b)/.test(f)) {
-    return { id: "ui_ux", labelPl: "Interfejs UI/UX i komponenty" };
+    return withReviewer({ id: "ui_ux", labelPl: "Interfejs UI/UX i komponenty" });
   }
   if (f.trim().length < 48 && !/(test|modul|api|baza|serwer|electron)/.test(f)) {
-    return { id: "quick_edit", labelPl: "Szybka poprawka / 1 plik" };
+    return withReviewer({ id: "quick_edit", labelPl: "Szybka poprawka / 1 plik" });
   }
-  return { id: "feature_build", labelPl: "Budowa funkcji i testów" };
+  return withReviewer({ id: "feature_build", labelPl: "Budowa funkcji i testów" });
 }
 
 function buildReadySet(harnessesStatus = []) {
@@ -344,7 +346,7 @@ function toRecommendation(item, { mode, reasonPl, costPolicy }) {
     engine: item.engine,
     agyModel: item.agyModel || null,
     mode,
-    costPolicy: costPolicy || (item.zeroCostStrict ? "zero_cost" : "zero_cost"),
+    costPolicy: costPolicy || (item.zeroCostStrict ? "zero_cost" : "subscription_only"),
     costBadge: item.costBadge,
     speedTier: item.speedTier,
     speedLabelPl: item.speedLabelPl,
@@ -510,13 +512,19 @@ export function routeForgeModelByComplexity({
   const daemonRecommendedEngine = pickDaemonEngine(selectedItem, readySet, preferZeroCost);
   const fallbackChain = buildFallbackChain(daemonRecommendedEngine, readySet, preferZeroCost);
 
-  // Zadbaj, aby alternatywy zawierały zawsze min. 1 darmową opcję 0.00 PLN i nie dublowały rekomendacji
+  // Zadbaj, aby alternatywy szanowały prywatność oraz preferZeroCost (ZERO wycieku paid/sub do FREE LOCK!)
   const altSeen = new Set([recommended.id]);
   const alternatives = [];
-  for (const id of [...altIds, "qwen4_35b_opencode", "forge_free_autopilot", "claude_sonnet_5_5_ultra"]) {
+  const candidateAltPool = repoPrivacyPolicy === "private_client_repo"
+    ? ["ollama_custom_local", "forge_free_autopilot"]
+    : (preferZeroCost
+      ? [...altIds, "qwen4_35b_opencode", "qwen4_35b_qwen_code", "forge_free_autopilot", "nemotron_550b_ultra_free"]
+      : [...altIds, "qwen4_35b_opencode", "forge_free_autopilot", "claude_sonnet_5_5_ultra"]);
+  for (const id of candidateAltPool) {
     if (altSeen.has(id)) continue;
     const item = MODEL_BY_ID.get(id);
     if (!item) continue;
+    if (preferZeroCost && !item.zeroCostStrict) continue;
     altSeen.add(id);
     alternatives.push(toRecommendation(item, {
       mode: item.engine === "codex" ? "review" : (item.engine === "arena" ? "read_only" : "write"),

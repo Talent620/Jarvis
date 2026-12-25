@@ -15,8 +15,31 @@
  *   oraz `journal/failed-attempts.md`, bez tworzenia konkurencyjnego systemu).
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { atomicWriteFile, redactDeep, shortHash } from "./security.mjs";
+
+const require = createRequire(import.meta.url);
+let DatabaseSyncClass = null;
+try {
+  DatabaseSyncClass = require("node:sqlite")?.DatabaseSync || null;
+} catch {
+  DatabaseSyncClass = null;
+}
+
+const FTS5_RESERVED_OPS = new Set(["AND", "OR", "NOT", "NEAR"]);
+function sanitizeFts5Query(rawQuery, maxTokens = 8) {
+  const cleaned = String(rawQuery || "").replace(/["*:()^]+/g, " ").trim();
+  const rawTokens = cleaned.match(/[0-9A-Za-z\u00C0-\u024F]{2,}/g) || [];
+  const tokens = [];
+  for (let i = 0; i < rawTokens.length && tokens.length < maxTokens; i += 1) {
+    const t = rawTokens[i];
+    if (FTS5_RESERVED_OPS.has(t.toUpperCase())) continue;
+    tokens.push(t);
+  }
+  return tokens.map((t) => `"${t}"*`).join(" OR ");
+}
 
 const SCHEMA_VERSION = 1;
 const MAX_LESSONS = 120;
@@ -448,15 +471,23 @@ export function createExperienceMemory(repoRoot, storageDir) {
       totalTokensIn: 0,
       totalTokensOut: 0,
       lastUsedAt: null,
+      empiricalCalls: 0,
+      empiricalVerifiedPasses: 0,
+      empiricalPassRate: null,
+      measurementSource: "empirical",
     };
     cur.calls += 1;
+    cur.empiricalCalls = cur.calls;
     if (ok) cur.successes += 1;
     else cur.failures += 1;
     if (rateLimited) cur.rateLimits += 1;
     if (verifiedPass !== null) {
       cur.verifiedRuns += 1;
       if (verifiedPass) cur.verifiedPasses += 1;
+      cur.empiricalVerifiedPasses = cur.verifiedPasses;
+      cur.empiricalPassRate = Number((cur.verifiedPasses / Math.max(1, cur.verifiedRuns)).toFixed(3));
     }
+    cur.measurementSource = "empirical";
     if (latencyMs > 0) {
       cur.avgLatencyMs = cur.avgLatencyMs
         ? Math.round(cur.avgLatencyMs * 0.7 + latencyMs * 0.3)
@@ -641,9 +672,228 @@ export function createExperienceMemory(repoRoot, storageDir) {
     };
   }
 
+  // --- SECOND BRAIN SQLITE WAL + FTS5 (synchronizowany z memory.json, twarda blokada prywatności) ---
+  const sqlitePath = path.join(baseDir, "memory.sqlite");
+  let ftsDb = null;
+  let ftsKind = "none";
+
+  const initFtsDb = () => {
+    if (!DatabaseSyncClass) return;
+    try {
+      fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+      ftsDb = new DatabaseSyncClass(sqlitePath);
+      try { ftsDb.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000;"); } catch { /* ignore */ }
+      ftsDb.exec(`
+        CREATE TABLE IF NOT EXISTS memory_entries (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          files_json TEXT NOT NULL,
+          privacy TEXT NOT NULL DEFAULT 'repo_local',
+          confidence REAL NOT NULL DEFAULT 0.85,
+          verified_count INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT NOT NULL
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+          id UNINDEXED,
+          kind,
+          title,
+          body,
+          files
+        );
+      `);
+      if (process.platform !== "win32" && fs.existsSync(sqlitePath)) {
+        try { fs.chmodSync(sqlitePath, 0o600); } catch { /* ignore */ }
+      }
+      ftsKind = "sqlite_fts5_wal";
+      // Migracja istniejących wpisów z memory.json przy otwarciu
+      const syncStmt = ftsDb.prepare(`
+        INSERT INTO memory_entries (id, kind, title, body, files_json, privacy, confidence, verified_count, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          body = excluded.body,
+          files_json = excluded.files_json,
+          updated_at = excluded.updated_at
+      `);
+      const existingCheck = ftsDb.prepare("SELECT id FROM memory_fts WHERE id = ?");
+      const insFts = ftsDb.prepare("INSERT INTO memory_fts (id, kind, title, body, files) VALUES (?, ?, ?, ?, ?)");
+      const seedEntry = (id, kind, title, body, files = [], privacy = "repo_local", confidence = 0.85, verifiedCount = 1) => {
+        if (!id || !title) return;
+        const cleanTitle = String(redactDeep(String(title)).value || "");
+        const cleanBody = String(redactDeep(String(body || "")).value || "");
+        const filesArr = Array.isArray(files) ? files.filter(Boolean).map(String) : [];
+        syncStmt.run(id, kind, cleanTitle, cleanBody, JSON.stringify(filesArr), privacy, confidence, verifiedCount, new Date().toISOString());
+        if (!existingCheck.get(id)) {
+          insFts.run(id, kind, cleanTitle, cleanBody, filesArr.join(" "));
+        }
+      };
+      for (const l of data.lessons || []) {
+        seedEntry(l.id, "lesson", l.errorSignature || l.id, `${l.errorSummary || ""} ${l.fixSummary || ""}`, l.files, "repo_local", l.utilityScore || 0.8, l.verifiedCount || 1);
+      }
+      for (const d of data.decisions || []) {
+        seedEntry(d.id, "decision", d.title || d.id, d.rationale || "", d.files, "repo_local", 0.9, 1);
+      }
+      for (const f of data.facts || []) {
+        seedEntry(f.id, "fact", `${f.subject} -> ${f.relation}`, f.object || "", f.files, "repo_local", f.confidence || 0.85, f.verifiedCount || 1);
+      }
+    } catch {
+      ftsDb = null;
+      ftsKind = "none";
+    }
+  };
+  initFtsDb();
+
+  function upsertCustomEntry({ id = null, kind = "note", title = "", body = "", files = [], privacy = "repo_local", confidence = 0.9 } = {}) {
+    const cleanTitle = String(redactDeep(String(title || "")).value || "").trim().slice(0, 200);
+    const cleanBody = String(redactDeep(String(body || "")).value || "").trim().slice(0, 4000);
+    if (!cleanTitle) return { ok: false, error: "Podaj tytuł wpisu pamięci." };
+    const safePrivacy = privacy === "private" || privacy === "public_safe" ? privacy : "repo_local";
+    const entryId = id || `MEM-${shortHash(`${kind}|${cleanTitle}|${Date.now()}`, 8)}`;
+    const filesArr = Array.isArray(files) ? files.filter(Boolean).map(String).slice(0, 20) : [];
+    const now = new Date().toISOString();
+    if (ftsDb) {
+      ftsDb.prepare(`
+        INSERT INTO memory_entries (id, kind, title, body, files_json, privacy, confidence, verified_count, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          kind = excluded.kind,
+          title = excluded.title,
+          body = excluded.body,
+          files_json = excluded.files_json,
+          privacy = excluded.privacy,
+          confidence = excluded.confidence,
+          updated_at = excluded.updated_at
+      `).run(entryId, kind, cleanTitle, cleanBody, JSON.stringify(filesArr), safePrivacy, confidence, now);
+      ftsDb.prepare("DELETE FROM memory_fts WHERE id = ?").run(entryId);
+      ftsDb.prepare("INSERT INTO memory_fts (id, kind, title, body, files) VALUES (?, ?, ?, ?, ?)").run(
+        entryId,
+        kind,
+        cleanTitle,
+        cleanBody,
+        filesArr.join(" "),
+      );
+    }
+    return {
+      ok: true,
+      entry: { id: entryId, kind, title: cleanTitle, body: cleanBody, files: filesArr, privacy: safePrivacy, confidence, updatedAt: now },
+    };
+  }
+
+  function deleteEntry(id) {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) return { ok: false, deleted: false };
+    let deleted = false;
+    if (ftsDb) {
+      const info = ftsDb.prepare("DELETE FROM memory_entries WHERE id = ?").run(cleanId);
+      ftsDb.prepare("DELETE FROM memory_fts WHERE id = ?").run(cleanId);
+      deleted = Number(info?.changes || 0) > 0;
+    }
+    const beforeLessons = data.lessons.length;
+    data.lessons = data.lessons.filter((x) => x.id !== cleanId);
+    const beforeFacts = data.facts.length;
+    data.facts = data.facts.filter((x) => x.id !== cleanId);
+    const beforeDec = data.decisions.length;
+    data.decisions = data.decisions.filter((x) => x.id !== cleanId);
+    if (data.lessons.length !== beforeLessons || data.facts.length !== beforeFacts || data.decisions.length !== beforeDec) {
+      deleted = true;
+      save();
+    }
+    return { ok: true, id: cleanId, deleted };
+  }
+
+  function listEntries({ kind = null, privacy = null, query = "", limit = 50 } = {}) {
+    if (query && String(query).trim()) {
+      return searchFts(query, { limit, allowPrivateForCloud: privacy === "private" || privacy === null });
+    }
+    if (!ftsDb) return [];
+    const clauses = [];
+    const params = [];
+    if (kind) { clauses.push("kind = ?"); params.push(String(kind)); }
+    if (privacy) { clauses.push("privacy = ?"); params.push(String(privacy)); }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = ftsDb.prepare(`SELECT * FROM memory_entries ${where} ORDER BY updated_at DESC LIMIT ?`).all(...params, Math.min(200, Math.max(1, Number(limit) || 50)));
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      title: r.title,
+      body: r.body,
+      files: JSON.parse(r.files_json || "[]"),
+      privacy: r.privacy,
+      confidence: r.confidence,
+      verifiedCount: r.verified_count,
+      updatedAt: r.updated_at,
+    }));
+  }
+
+  /** Wyszukiwanie FTS5 BM25 z TWARDĄ BLOKADĄ prywatnych wpisów przed wysyłką do chmury! */
+  function searchFts(query, { limit = 10, allowPrivateForCloud = false } = {}) {
+    const safeMatch = sanitizeFts5Query(query);
+    if (!safeMatch || !ftsDb) return [];
+    try {
+      const privacyFilter = allowPrivateForCloud ? "" : "AND e.privacy != 'private'";
+      const rows = ftsDb.prepare(`
+        SELECT e.*, bm25(memory_fts) AS rank
+        FROM memory_fts
+        JOIN memory_entries e ON e.id = memory_fts.id
+        WHERE memory_fts MATCH ? ${privacyFilter}
+        ORDER BY rank ASC
+        LIMIT ?
+      `).all(safeMatch, Math.min(50, Math.max(1, Number(limit) || 10)));
+      return rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        title: r.title,
+        body: r.body,
+        files: JSON.parse(r.files_json || "[]"),
+        privacy: r.privacy,
+        confidence: r.confidence,
+        verifiedCount: r.verified_count,
+        updatedAt: r.updated_at,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  function exportBundle({ includePrivate = false } = {}) {
+    const entries = listEntries({ limit: 500 }).filter((e) => includePrivate || e.privacy !== "private");
+    return redactDeep({
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      repoRoot: root,
+      includePrivate: Boolean(includePrivate),
+      storageKind: ftsKind,
+      entries,
+      modelStats: data.modelStats,
+    }).value;
+  }
+
+  /** Opcjonalny most read-only do istniejącej bazy SQLite FTS5 `electron/doc-brain-fts5.cjs`. */
+  function queryDocBrainBridge(query, { dbPath = null, limit = 5 } = {}) {
+    const candidatePath = dbPath || path.join(os.homedir(), ".config", "jarvis-ai-assistant", "doc-brain", "index.sqlite");
+    if (!DatabaseSyncClass || !candidatePath || !fs.existsSync(candidatePath)) return [];
+    const safeMatch = sanitizeFts5Query(query);
+    if (!safeMatch) return [];
+    let roDb = null;
+    try {
+      roDb = new DatabaseSyncClass(candidatePath, { readOnly: true });
+      const rows = roDb.prepare("SELECT path, title, snippet(docs_fts, 2, '[', ']', '…', 18) AS snippet FROM docs_fts WHERE docs_fts MATCH ? LIMIT ?")
+        .all(safeMatch, Math.min(20, Math.max(1, Number(limit) || 5)));
+      return rows.map((r) => ({ source: "doc-brain-fts5", path: r.path, title: r.title, snippet: String(redactDeep(r.snippet || "").value || "") }));
+    } catch {
+      return [];
+    } finally {
+      try { roDb?.close(); } catch { /* ignore */ }
+    }
+  }
+
   const instance = {
     memPath,
     digestPath,
+    sqlitePath,
+    ftsKind,
     getSnapshot: () => ({
       ...data,
       cognitiveStats: {
@@ -651,6 +901,7 @@ export function createExperienceMemory(repoRoot, storageDir) {
         factsCount: data.facts.length,
         fileProfilesCount: Object.keys(data.fileProfiles || {}).length,
         insightsCount: data.supervisorInsights.length,
+        ftsKind,
       },
       projectMemoryBridge: readJarvisProjectMemoryBridge(root),
     }),
@@ -668,6 +919,13 @@ export function createExperienceMemory(repoRoot, storageDir) {
     recordTaskHistory,
     recallForContext,
     synthesizeCognitiveBrief,
+    // Omega 2147: Second Brain SQLite FTS5 + CRUD + blokada prywatności
+    upsertCustomEntry,
+    deleteEntry,
+    listEntries,
+    searchFts,
+    exportBundle,
+    queryDocBrainBridge,
   };
   MEMORY_INSTANCES.set(cacheKey, instance);
   return instance;

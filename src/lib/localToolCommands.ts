@@ -144,7 +144,7 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   if (/^(?:otworz osobne okno forge|otworz forge w osobnym oknie|uruchom okno forge(?: ide)?|otworz forge ide)$/.test(f)) {
     return { name: "forge_mission_control", input: { action: "open_window" } };
   }
-  if (/^(?:status forge|sprawdz kolejke forge|co robi forge|kolejka forge)$/.test(f)) {
+  if (/^(?:status forge|sprawdz kolejke forge|co robi forge|co teraz robi forge|kolejka forge|ile zostalo(?: w forge)?|status kolejki)$/.test(f)) {
     return { name: "forge_mission_control", input: { action: "status" } };
   }
   if (/^(?:katalog modeli forge|modele w forge|ktory model w forge do czego|jakie modele ma forge)$/.test(f)) {

@@ -1,0 +1,207 @@
+[
+  {
+    "title": "M1 · Błędy po ludzku",
+    "descriptionPl": "Każdy komunikat błędu w Jarvisie ma mówić prostym polskim zdaniem: co się stało i co kliknąć. Zero surowych kodów HTTP i stack trace w głównym widoku. Nigdy nie pokazywać kluczy API.",
+    "targetFiles": ["src/lib/errorDoctor.ts", "tests/jarvisHyperWisdomAndErrorDoctor.test.ts"],
+    "verifyTestFile": "tests/jarvisHyperWisdomAndErrorDoctor.test.ts",
+    "autoEnqueue": true,
+    "checklistItems": [
+      { "titlePl": "Spisz wszystkie kody błędów obsługiwane w errorDoctor.ts i dopisz test, że każdy zwraca niepustą polską diagnozę z akcją", "kind": "test_contract" },
+      { "titlePl": "Dodaj brakujące diagnozy: 429 z czasem odnowienia, 402 brak środków, 401/403, ECONNREFUSED, ETIMEDOUT, ENOSPC, EADDRINUSE :3220", "kind": "module" },
+      { "titlePl": "Test: diagnoza nigdy nie zawiera klucza API (sk-, AIza, gsk_, nvapi-, Bearer)", "kind": "test_contract" },
+      { "titlePl": "Test: nieznany błąd zwraca bezpieczny ogólny komunikat zamiast wyjątku", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 1,
+      "engine": "Za darmo (0 zł)",
+      "estimate": "1 noc",
+      "acceptance": ["Wszystkie testy pliku weryfikacyjnego zielone", "0 wycieków sekretów w testach", "Każda diagnoza ma pole akcji po polsku"],
+      "guardianChecks": ["Czy teksty są naprawdę zrozumiałe (bez żargonu)", "Czy nie usunięto istniejących diagnoz"]
+    }
+  },
+  {
+    "title": "M2 · Komendy głosowe bez wpadek",
+    "descriptionPl": "Polskie komendy głosowe mają działać bez polskich znaków, z literówkami STT i w mieszance PL/EN. Zdania z przeczeniem ('nie otwieraj') i długie wypowiedzi nie mogą odpalać przypadkowych akcji.",
+    "targetFiles": ["src/lib/localToolCommands.ts", "tests/localToolCommands.mixed.test.ts"],
+    "verifyTestFile": "tests/localToolCommands.mixed.test.ts",
+    "autoEnqueue": true,
+    "checklistItems": [
+      { "titlePl": "Test: przeczenia (nie otwieraj, anuluj, nie uruchamiaj) zwracają brak akcji", "kind": "test_contract" },
+      { "titlePl": "Test: 300-znakowa wypowiedź konwersacyjna zwraca null zamiast komendy", "kind": "test_contract" },
+      { "titlePl": "Uzupełnij synonimy: 'co robi forge', 'ile zostało', 'status kolejki' → status Forge", "kind": "module" },
+      { "titlePl": "Test zgodności ES2019: brak lookbehind i \\p{…} w regexach parsera", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 2,
+      "engine": "Za darmo (0 zł)",
+      "estimate": "1 noc",
+      "acceptance": ["Wszystkie testy localToolCommands.*.test.ts zielone", "Brak regresji w istniejących komendach"],
+      "guardianChecks": ["Czy nowe wzorce nie łapią fałszywie zwykłej rozmowy", "Zgodność ES2019"]
+    }
+  },
+  {
+    "title": "M3 · Czytelny i dostępny interfejs",
+    "descriptionPl": "Etykiety statusów bez łamania wyrazów, polskie nazwy zamiast kodów (not_configured → Niepodłączony), pełna obsługa klawiatury, opisy dla czytników ekranu i kontrast WCAG AA.",
+    "targetFiles": ["src/components/forge/ForgeProvidersView.tsx", "src/components/forge/forgeTypes.ts", "tests/uiQualityGuard.test.ts"],
+    "verifyTestFile": "tests/uiQualityGuard.test.ts",
+    "autoEnqueue": true,
+    "checklistItems": [
+      { "titlePl": "Zamień surowe kody statusów dostawców na krótkie polskie etykiety jednoliniowe", "kind": "module" },
+      { "titlePl": "Test: żadna etykieta statusu nie wyświetla surowego kodu z podkreślnikiem", "kind": "test_contract" },
+      { "titlePl": "Dodaj aria-label do przycisków z samą ikoną w panelach Forge", "kind": "module" },
+      { "titlePl": "Test: wszystkie przyciski w ForgeProvidersView mają dostępną nazwę", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 3,
+      "engine": "Za darmo (0 zł)",
+      "estimate": "1–2 noce",
+      "acceptance": ["Testy UI zielone", "Zrzuty 1920×1080, 1366×768, 390×844 bez łamania etykiet", "0 błędów konsoli"],
+      "guardianChecks": ["Weryfikacja wizualna w przeglądarce (Forge sam tego nie zobaczy na słabym modelu)"]
+    }
+  },
+  {
+    "title": "M4 · Szczelne uprawnienia narzędzi",
+    "descriptionPl": "Każde narzędzie Jarvisa ma przypisaną klasę ryzyka. Nowe narzędzie bez klasy ryzyka ma powodować czerwony test, a nie cichy domyślny wybór.",
+    "targetFiles": ["src/lib/permissions.ts", "tests/permissionsCompleteness.test.ts"],
+    "verifyTestFile": "tests/permissionsCompleteness.test.ts",
+    "autoEnqueue": true,
+    "checklistItems": [
+      { "titlePl": "Test: każde narzędzie z listy systemowej ma wpis w mapie RISK (w tym alias system_generated_tool)", "kind": "test_contract" },
+      { "titlePl": "Uzupełnij brakujące klasy ryzyka bez osłabiania istniejących (zapis/terminal zostają za zgodą)", "kind": "module" },
+      { "titlePl": "Test: nieznane narzędzie domyślnie wymaga zgody użytkownika", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 4,
+      "engine": "Za darmo (0 zł)",
+      "estimate": "1 noc",
+      "acceptance": ["permissions*.test.ts zielone", "Żadne narzędzie nie dostało niższego ryzyka niż wcześniej"],
+      "guardianChecks": ["Przegląd bezpieczeństwa diffu: czy nic nie zostało poluzowane"]
+    }
+  },
+  {
+    "title": "M5 · Czat odporny na awarie AI",
+    "descriptionPl": "Gdy dostawca AI zwróci 429, przekroczy czas albo padnie, czat ma spokojnie przełączyć się na inny silnik, uszanować Retry-After, przerwać zawieszone żądanie przez AbortSignal i nigdy nie wykonać narzędzia dwa razy.",
+    "targetFiles": ["src/lib/brain.ts", "src/lib/providers/openai.ts", "src/lib/providers/ollama.ts", "tests/brainFailover.test.ts"],
+    "verifyTestFile": "tests/brainFailover.test.ts",
+    "autoEnqueue": true,
+    "checklistItems": [
+      { "titlePl": "Sprawdź i dopisz test: Retry-After z odpowiedzi 429 jest przekazywany do logiki ponowień", "kind": "test_contract" },
+      { "titlePl": "Watchdog czatu przerywa żądanie przez AbortSignal (bez osieroconego fetch)", "kind": "module" },
+      { "titlePl": "Limit tur narzędzi w providers/ollama.ts (dziś stałe 8) jako parametr z bezpiecznym domyślnym", "kind": "module" },
+      { "titlePl": "Test: częściowa odpowiedź + błąd nie powoduje ponownego wykonania narzędzia", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 5,
+      "engine": "Za darmo (0 zł); przy 2 porażkach eskalacja do Strażnika",
+      "estimate": "2 noce",
+      "acceptance": ["brain*.test.ts zielone", "Brak podwójnego wykonania w testach", "npm run build zielony"],
+      "guardianChecks": ["Czy nie zmieniono zachowania trybu głosowego Realtime", "Przegląd logiki ponowień"]
+    }
+  },
+  {
+    "title": "M6 · Lepsze wyszukiwanie w dokumentach",
+    "descriptionPl": "Wyszukiwarka dokumentów (FTS5) ma znajdować polskie słowa niezależnie od ogonków i odmiany, zwracać fragment z podświetleniem i sensowną kolejność wyników.",
+    "targetFiles": ["electron/doc-brain-fts5.cjs", "tests/jarvis7ZenWhisperAndDocBrain.test.ts"],
+    "verifyTestFile": "tests/jarvis7ZenWhisperAndDocBrain.test.ts",
+    "autoEnqueue": true,
+    "checklistItems": [
+      { "titlePl": "Test: zapytanie bez ogonków znajduje dokument z ogonkami (zolw → żółw)", "kind": "test_contract" },
+      { "titlePl": "Normalizacja polskich znaków przy indeksowaniu i zapytaniu", "kind": "module" },
+      { "titlePl": "Zwracaj krótki fragment z dopasowaniem (snippet) do wyników", "kind": "module" },
+      { "titlePl": "Test: puste zapytanie i znaki specjalne FTS nie rzucają wyjątku", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 6,
+      "engine": "Za darmo (0 zł)",
+      "estimate": "2 noce",
+      "acceptance": ["Testy DocBrain i polishSearchNormalization zielone", "Brak migracji niszczącej istniejący indeks"],
+      "guardianChecks": ["Czy zmiana schematu FTS ma bezpieczną migrację lub przebudowę indeksu"]
+    }
+  },
+  {
+    "title": "M7 · Poranny raport i powiadomienia",
+    "descriptionPl": "Jarvis rano mówi i (opcjonalnie) wysyła na Telegram jedno krótkie podsumowanie pracy Forge: ile zmian potwierdzonych, ile czeka na klik, koszt 0,00 zł. Powiadomienia tylko w 3 sytuacjach: koniec kolejki, czeka na klik, bezpiecznik. Bez treści prywatnych rozmów.",
+    "targetFiles": ["electron/telegram-bridge.cjs"],
+    "verifyTestFile": "",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Strażnik: wskaż lub utwórz plik testu dla raportu porannego (Forge nie tworzy nowych plików)", "kind": "prompt" },
+      { "titlePl": "Funkcja budująca tekst raportu z /api/status/now (czysta, testowalna)", "kind": "module" },
+      { "titlePl": "Wysyłka przez istniejący telegram-bridge za przełącznikiem i zgodą (domyślnie wyłączona)", "kind": "module" },
+      { "titlePl": "Test: raport nie zawiera ścieżek prywatnych, sekretów ani treści rozmów", "kind": "test_contract" },
+      { "titlePl": "Komenda głosowa 'Jarvis, co robi Forge?' czyta to samo źródło", "kind": "module" }
+    ],
+    "_meta": {
+      "level": 7,
+      "engine": "Za darmo (0 zł) po rozbiciu przez Strażnika",
+      "estimate": "2–3 noce",
+      "dependsOn": "Forge Beacon (/api/status/now) z Etapu 1 wdrożenia",
+      "acceptance": ["Raport poprawny dla stanów: working, waiting_quota, stopped_safe, done", "Domyślnie wyłączone powiadomienia", "Test prywatności zielony"],
+      "guardianChecks": ["Zgoda i prywatność", "Czy nie spamuje (maks. 3 typy zdarzeń)"]
+    }
+  },
+  {
+    "title": "M8 · Prawdziwy wieloetapowy agent w Jarvisie",
+    "descriptionPl": "src/lib/agentPipeline.ts (54 linie) dziś tylko etykietuje kroki planu. Celem jest realny cykl Plan → Wykonanie → Sprawdzenie → Poprawka → Recenzja z limitem prób i jasnym statusem, oparty na istniejącym agentRun.ts, bez duplikowania planerów.",
+    "targetFiles": ["src/lib/agentPipeline.ts", "src/lib/agentRun.ts", "tests/agentPipeline.test.ts"],
+    "verifyTestFile": "tests/agentPipeline.test.ts",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Strażnik: projekt kontraktu (typy zdarzeń, limity prób, stany) jako ADR przed kodem", "kind": "prompt" },
+      { "titlePl": "Testy charakteryzujące obecne zachowanie runPlan (zanim cokolwiek się zmieni)", "kind": "test_contract" },
+      { "titlePl": "Etap 'Sprawdzenie' po każdym kroku zapisu z jasnym wynikiem PASS/FAIL", "kind": "module" },
+      { "titlePl": "Etap 'Poprawka' z limitem 2 prób i zmianą strategii przy powtórzonym błędzie", "kind": "module" },
+      { "titlePl": "Etap 'Recenzja' przed uznaniem planu za ukończony", "kind": "module" },
+      { "titlePl": "Test: plan nie może skończyć się sukcesem bez zielonego sprawdzenia", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 8,
+      "engine": "Za darmo dla kroków atomowych; projekt kontraktu: Strażnik (abonament)",
+      "estimate": "4–6 nocy",
+      "acceptance": ["agentPipeline/agentRun testy zielone", "Testy charakteryzujące niezmienione", "Brak nowego, równoległego planera"],
+      "guardianChecks": ["Architektura i spójność z istniejącymi planerami", "Rozbicie na kroki po 1–3 pliki"]
+    }
+  },
+  {
+    "title": "M9 · Odchudzenie gigantów",
+    "descriptionPl": "src/App.tsx (~5956 linii) i electron/main.cjs (~4108 linii) wydzielane małymi, bezpiecznymi krokami do modułów, bez zmiany zachowania. Każdy krok: test charakteryzujący → wydzielenie → te same testy zielone.",
+    "targetFiles": ["src/App.tsx", "electron/main.cjs"],
+    "verifyTestFile": "",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Strażnik: mapa odpowiedzialności App.tsx i main.cjs + plan wydzieleń po 1 module na krok (ADR)", "kind": "prompt" },
+      { "titlePl": "Strażnik: testy charakteryzujące dla pierwszego wydzielanego obszaru", "kind": "prompt" },
+      { "titlePl": "Wydzielenie 1 modułu z App.tsx (bez zmiany zachowania)", "kind": "module" },
+      { "titlePl": "Wydzielenie 1 handlera IPC z main.cjs do osobnego pliku", "kind": "module" },
+      { "titlePl": "Kolejne wydzielenia dopisywane przez Strażnika po zielonej poprzedniej rundzie", "kind": "wish" }
+    ],
+    "_meta": {
+      "level": 9,
+      "engine": "Kroki: za darmo; mapa i plan: Strażnik; przy porażce kroku: eskalacja tylko za zgodą",
+      "estimate": "1–3 tygodnie (rundami)",
+      "acceptance": ["Każdy krok: npm test + npm run build + lint zielone", "Liczba linii plików-gigantów maleje, liczba testów nie maleje", "Aplikacja startuje (smoke test)"],
+      "guardianChecks": ["Maks. 1 wydzielenie na noc", "Natychmiastowe cofnięcie kroku, jeśli smoke test padnie"]
+    }
+  },
+  {
+    "title": "M10 · Jarvis sprawdza sam siebie end-to-end",
+    "descriptionPl": "Nocny test dymny całej aplikacji: start Electrona, otwarcie czatu, Forge, ustawień; zrzuty ekranu w 3 rozdzielczościach; 0 błędów konsoli. Wynik zasila Forge jako dowód dla zmian UI i porównanie wizualne z poprzednią nocą.",
+    "targetFiles": ["electron/browser-operator.cjs", "scripts/forge-ubuntu-acceptance.mjs"],
+    "verifyTestFile": "",
+    "autoEnqueue": false,
+    "checklistItems": [
+      { "titlePl": "Strażnik: wybór narzędzia (istniejący browser-operator/CDP vs nowa zależność z uzasadnieniem w zdarzeniu)", "kind": "prompt" },
+      { "titlePl": "Skrypt testu dymnego: start → 4 widoki → zrzuty → raport JSON", "kind": "module" },
+      { "titlePl": "Porównanie zrzutów z poprzednią nocą (próg różnicy) i flaga do Poczekalni", "kind": "module" },
+      { "titlePl": "Podpięcie wyniku jako dowodu w weryfikacji zmian UI w Forge", "kind": "module" },
+      { "titlePl": "Test: skrypt kończy się czytelnym błędem, gdy aplikacja nie wstanie w 60 s", "kind": "test_contract" }
+    ],
+    "_meta": {
+      "level": 10,
+      "engine": "Projekt i integracja: Strażnik; drobne kroki: za darmo",
+      "estimate": "1–2 tygodnie",
+      "acceptance": ["Test dymny przechodzi 3 noce z rzędu", "Fałszywe alarmy wizualne < 1 na tydzień", "Czas testu < 5 min, RAM w limicie"],
+      "guardianChecks": ["Zużycie RAM na 7,6 GB", "Brak nowej zależności bez uzasadnienia (AGENTS.md)"]
+    }
+  }
+]

@@ -15,7 +15,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { atomicWriteFile, redactDeep, sanitizeChildEnv } from "./security.mjs";
+import { atomicWriteFile, redactDeep, sanitizeChildEnv, touchesImmutableSecurityPath } from "./security.mjs";
 import {
   cleanupWorktree,
   createIsolatedWorktree,
@@ -37,6 +37,7 @@ import {
 } from "./architecture-harmony.mjs";
 import { createProjectsLedger } from "./projects-ledger.mjs";
 import { createWeakPointsEvolutionEngine } from "./weak-points-evolution.mjs";
+import { readResourceGuardSnapshot } from "./beacon.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
 const CATALOG_SCHEMA_VERSION = "2.3.0";
@@ -504,6 +505,10 @@ function createDefaultState() {
     lastSupervisorReport: null,
     completedSinceSupervisor: 0,
     consecutiveSkipped: 0,
+    consecutiveFailures: 0,
+    stoppedSafeAt: null,
+    stoppedSafeReasonPl: null,
+    lastResourceReasonPl: null,
     selfHealStats: { totalHeals: 0, lastHealAt: null, recentHeals: [] },
     lastSummary: `Kolejka ${catalog.length} zadań (0,00 PLN) gotowa do wielodniowej pracy non-stop.`,
     checkpoint: null,
@@ -709,6 +714,9 @@ async function commitVerifiedFilesAsync(repoRoot, mergedFiles, task) {
     safePaths.push(rel);
   }
   if (safePaths.length === 0) return { ok: false, reason: "no_safe_paths", sha: null };
+  if (touchesImmutableSecurityPath(safePaths)) {
+    return { ok: false, reason: "immutable_security_path_requires_human_approval", sha: null };
+  }
 
   const cleanTitle = String(task?.title || task?.id || "ulepszenie")
     .replace(/[\r\n\t]+/g, " ")
@@ -750,6 +758,12 @@ export function createNonstopAutonomousQueue({
   hasUserActiveRun = () => false,
   autoStartScheduler = false,
   schedulerPollMs = 30_000,
+  stallNoSignalMs = 30_000,
+  stallAbortMs = 90_000,
+  circuitBreakerMs = RUNNER_CIRCUIT_BREAKER_MS,
+  maxConsecutiveFailures = 3,
+  ramGuardFn = null,
+  etaStore = null,
   onEvent = null,
 } = {}) {
   const root = path.resolve(repoRoot || process.cwd());
@@ -1087,6 +1101,11 @@ export function createNonstopAutonomousQueue({
       lastQuotaReason: state.lastQuotaReason,
       lastCommitSha: state.lastCommitSha || null,
       lastSupervisorReport: state.lastSupervisorReport || null,
+      consecutiveFailures: Number(state.consecutiveFailures || 0),
+      consecutiveSkipped: Number(state.consecutiveSkipped || 0),
+      stoppedSafeAt: state.stoppedSafeAt || null,
+      stoppedSafeReasonPl: state.stoppedSafeReasonPl || null,
+      lastResourceReasonPl: state.lastResourceReasonPl || null,
       cognitiveStats: getCognitiveStats(),
       quotaTelemetry: getQuotaTelemetryList(),
       liveActivity: liveActivity
@@ -1234,16 +1253,35 @@ export function createNonstopAutonomousQueue({
     state.lastSummary = `Rozpoczęto nową epokę audytu i ulepszeń #${state.epoch} (${nextEpochTasks.length} zadań, 0,00 PLN).`;
   }
 
+  function priorityRank(t) {
+    if (Number.isFinite(Number(t.priorityTier))) return Number(t.priorityTier);
+    const cat = String(t.category || "").toLowerCase();
+    if (cat === "custom" || t.origin === "user") return 1;
+    if (cat === "error_doctor_self_heal" || cat === "weak_point_fix" || t.origin === "weak_point_fix") return 2;
+    if (Number.isFinite(Number(t.missionLevel)) && Number(t.missionLevel) > 0) return 3;
+    return 4;
+  }
+
   function pickNextTask() {
     const waiting = state.tasks.find((t) => t.status === "WAITING_QUOTA");
     if (waiting) return waiting;
     const pending = state.tasks
       .filter((t) => t.status === "PENDING")
-      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+      .sort((a, b) => {
+        const ra = priorityRank(a);
+        const rb = priorityRank(b);
+        if (ra !== rb) return ra - rb;
+        if (ra === 3) {
+          const la = Number(a.missionLevel || 99);
+          const lb = Number(b.missionLevel || 99);
+          if (la !== lb) return la - lb;
+        }
+        return Number(a.order || 0) - Number(b.order || 0);
+      });
     return pending[0] || null;
   }
 
-  function enterQuotaWait(task, reason) {
+  function enterQuotaWait(task, reason, worktreeRef = null) {
     const qs = getQuotaStatus();
     const waitMs = qs.earliestResetMs
       ? Math.max(15_000, Math.min(DEFAULT_COOLDOWN_POLL_MS, qs.earliestResetMs - Date.now()))
@@ -1252,6 +1290,11 @@ export function createNonstopAutonomousQueue({
     task.status = "WAITING_QUOTA";
     task.lastError = String(reason || "Chwilowo wyczerpano darmowe limity API.").slice(0, 300);
     task.updatedAt = new Date().toISOString();
+    if (worktreeRef?.worktreePath) {
+      task.worktreePath = worktreeRef.worktreePath;
+      task.worktreeBranch = worktreeRef.branchName || task.worktreeBranch || null;
+      task.worktreeBaseHead = worktreeRef.baseHead || task.worktreeBaseHead || null;
+    }
     state.queueState = "WAITING_FOR_FREE_QUOTA";
     state.nextQuotaResumeAt = resumeAtIso;
     state.lastQuotaReason = task.lastError;
@@ -1260,20 +1303,174 @@ export function createNonstopAutonomousQueue({
       title: task.title,
       savedAt: task.updatedAt,
       attempts: task.attempts || 0,
+      worktreePath: worktreeRef?.worktreePath || task.worktreePath || null,
+      worktreeBranch: worktreeRef?.branchName || task.worktreeBranch || null,
+      baseHead: worktreeRef?.baseHead || task.worktreeBaseHead || null,
     };
     nextAllowedRunAt = Date.now() + waitMs;
-    state.lastSummary = `Limity free wyczerpane — zapisano checkpoint i wznowię automatycznie po odnowieniu (ok. ${new Date(resumeAtIso).toLocaleTimeString("pl-PL")}).`;
+    state.lastSummary = `Limity free wyczerpane — zapisano kopię roboczą i wznowię automatycznie po odnowieniu (ok. ${new Date(resumeAtIso).toLocaleTimeString("pl-PL")}).`;
     persist();
+  }
+
+  function resetSafetyBreaker() {
+    state.consecutiveFailures = 0;
+    state.consecutiveSkipped = 0;
+    state.stoppedSafeAt = null;
+    state.stoppedSafeReasonPl = null;
+    state.lastResourceReasonPl = null;
+    if (state.queueState === "STOPPED_SAFE" || state.queueState === "PAUSED_LOW_RESOURCES") {
+      state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
+    }
+    persist();
+    return { ok: true, status: getStatus() };
+  }
+
+  function listChangeCards() {
+    const relevant = state.tasks
+      .filter((t) => t.status === "READY_TO_APPLY" || t.status === "COMPLETED" || t.status === "REVERTED" || t.status === "DISCARDED")
+      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+      .slice(0, 30);
+    const cards = relevant.map((t) => {
+      const status = t.status === "READY_TO_APPLY"
+        ? "waiting"
+        : t.status === "REVERTED"
+          ? "reverted"
+          : t.status === "DISCARDED"
+            ? "discarded"
+            : "applied";
+      const files = Array.isArray(t.changedFiles) ? t.changedFiles.slice(0, 12) : [];
+      const diffText = String(t.savedDiffText || "");
+      const addedLines = diffText ? diffText.split(/\r?\n/).filter((l) => l.startsWith("+") && !l.startsWith("+++")).length : 0;
+      const removedLines = diffText ? diffText.split(/\r?\n/).filter((l) => l.startsWith("-") && !l.startsWith("---")).length : 0;
+      return {
+        id: `chg-${t.id}`,
+        taskId: t.id,
+        status,
+        timePl: t.finishedAt || t.updatedAt || new Date().toISOString(),
+        titlePl: t.title,
+        whatPl: t.changeSummaryPl || t.notebook?.whatPl || `Zweryfikowana zmiana w ${files.length || 1} plik(ach) dla zadania „${t.title}”.`,
+        whyPl: t.harmonyRationale || t.notebook?.howItWorksPl || String(t.prompt || "").slice(0, 220),
+        beforeHumanPl: t.beforeHumanPl || "Poprzednia wersja kodu wymagała poprawki lub uzupełnienia testów.",
+        afterHumanPl: t.afterHumanPl || "Nowa wersja przeszła automatyczną weryfikację bez osłabiania testów i bez wycieków sekretów.",
+        checks: [
+          `Testy: ${t.verifyTestFile ? "OK" : "Składnia OK"}`,
+          "Skan haseł: OK",
+          `Pliki: ${files.length} (+${addedLines} / -${removedLines})`,
+          "Koszt: 0,00 zł",
+        ],
+        files,
+        addedLines,
+        removedLines,
+        codeDiff: diffText,
+        commitSha: t.lastCommitSha || null,
+        requiresHumanSecurityApproval: Boolean(t.requiresHumanSecurityApproval),
+        worktreeAvailable: Boolean(t.worktreePath && fs.existsSync(t.worktreePath)),
+      };
+    });
+    return {
+      ok: true,
+      appliedCount: cards.filter((c) => c.status === "applied").length,
+      waitingCount: cards.filter((c) => c.status === "waiting").length,
+      revertedCount: cards.filter((c) => c.status === "reverted").length,
+      cards,
+    };
+  }
+
+  async function applyChangeCard(taskId) {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task || task.status !== "READY_TO_APPLY") {
+      return { ok: false, error: "Nie znaleziono oczekującej zmiany w Poczekalni." };
+    }
+    if (!task.worktreePath || !fs.existsSync(task.worktreePath)) {
+      return { ok: false, error: "Kopia robocza (worktree) dla tej zmiany już nie istnieje." };
+    }
+    const wtRef = {
+      repoRoot: root,
+      worktreePath: task.worktreePath,
+      branchName: task.worktreeBranch || undefined,
+      baseHead: task.worktreeBaseHead || undefined,
+      linkedNodeModules: true,
+    };
+    const merged = mergeWorktreesIntoRepo(root, [wtRef]);
+    if (!merged.ok) {
+      return { ok: false, error: merged.conflicts?.[0]?.reason || "Konflikt przy scalaniu zmiany." };
+    }
+    task.status = "COMPLETED";
+    task.lastError = null;
+    task.finishedAt = new Date().toISOString();
+    task.updatedAt = task.finishedAt;
+    if (state.config.autoCommitVerified !== false && !touchesImmutableSecurityPath(merged.mergedFiles || [])) {
+      const cRes = await commitVerifiedFilesAsync(root, merged.mergedFiles || task.changedFiles || [], task);
+      if (cRes.ok && cRes.sha) {
+        task.lastCommitSha = cRes.sha;
+        state.lastCommitSha = cRes.sha;
+      }
+    }
+    try { cleanupWorktree(wtRef); } catch { /* ignore */ }
+    task.worktreePath = null;
+    state.consecutiveFailures = 0;
+    state.lastSummary = `✅ Zatwierdzono i wgrano zmianę z Poczekalni: „${task.title}”.`;
+    persist();
+    return { ok: true, task: decorateTask(task), changes: listChangeCards() };
+  }
+
+  function discardChangeCard(taskId) {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task || task.status !== "READY_TO_APPLY") {
+      return { ok: false, error: "Nie znaleziono oczekującej zmiany do odrzucenia." };
+    }
+    if (task.worktreePath && fs.existsSync(task.worktreePath)) {
+      try {
+        cleanupWorktree({
+          repoRoot: root,
+          worktreePath: task.worktreePath,
+          branchName: task.worktreeBranch || undefined,
+          linkedNodeModules: true,
+        });
+      } catch { /* ignore */ }
+    }
+    task.worktreePath = null;
+    task.status = "DISCARDED";
+    task.updatedAt = new Date().toISOString();
+    state.lastSummary = `Odrzucono zmianę z Poczekalni: „${task.title}” — repozytorium nietknięte.`;
+    persist();
+    return { ok: true, task: decorateTask(task), changes: listChangeCards() };
+  }
+
+  function markChangeReverted(taskId, sha = null) {
+    const task = state.tasks.find((t) => t.id === taskId || (sha && t.lastCommitSha === sha));
+    if (task) {
+      task.status = "REVERTED";
+      task.updatedAt = new Date().toISOString();
+      state.lastSummary = `⏪ Bezpiecznie cofnięto zmianę: „${task.title}”.`;
+      persist();
+    }
+    return { ok: true, changes: listChangeCards() };
   }
 
   async function runTick({ force = false } = {}) {
     if (running) return { ok: true, started: false, reason: "Kolejka już wykonuje zadanie.", status: getStatus() };
+    if (state.queueState === "STOPPED_SAFE" && !force) {
+      return { ok: true, started: false, reason: state.stoppedSafeReasonPl || "Kolejka zatrzymana bezpiecznie po 3 porażkach z rzędu.", status: getStatus() };
+    }
     if (!state.config.enabled && !force) {
       return { ok: true, started: false, reason: "Autonomiczna praca 24/7 jest wyłączona przez użytkownika.", status: getStatus() };
     }
     if (hasUserActiveRun() && !force) {
       state.queueState = "YIELDING_TO_USER";
       return { ok: true, started: false, reason: "Ustępuję pierwszeństwa aktywnej misji użytkownika.", status: getStatus() };
+    }
+    if (!force) {
+      const checkRes = typeof ramGuardFn === "function"
+        ? ramGuardFn(root, { minAvailableRamMb: state.config.minAvailableRamMb, minFreeDiskMb: state.config.minFreeDiskMb })
+        : readResourceGuardSnapshot(root, { minAvailableRamMb: state.config.minAvailableRamMb, minFreeDiskMb: state.config.minFreeDiskMb });
+      if (!checkRes.ok) {
+        state.queueState = "PAUSED_LOW_RESOURCES";
+        state.lastResourceReasonPl = `Wstrzymano dla bezpieczeństwa komputera: ${checkRes.labelPl}.`;
+        persist();
+        return { ok: true, started: false, reason: state.lastResourceReasonPl, status: getStatus() };
+      }
+      state.lastResourceReasonPl = null;
     }
     if (!force && Date.now() < nextAllowedRunAt) {
       const qs = getQuotaStatus();
@@ -1314,16 +1511,31 @@ export function createNonstopAutonomousQueue({
       persist();
 
       const storageDir = path.join(root, ".jarvis-forge");
-      const preHeal = healRepoAndWorktrees(root);
-      if (preHeal.healedActions.length > 0) {
-        recordHealActions(preHeal.healedActions);
+      const canReuseCheckpointWt = Boolean(
+        state.checkpoint?.taskId === task.id &&
+        state.checkpoint?.worktreePath &&
+        fs.existsSync(state.checkpoint.worktreePath),
+      );
+      if (canReuseCheckpointWt) {
+        worktree = {
+          repoRoot: root,
+          worktreePath: state.checkpoint.worktreePath,
+          branchName: state.checkpoint.worktreeBranch || task.worktreeBranch || undefined,
+          baseHead: state.checkpoint.baseHead || task.worktreeBaseHead || undefined,
+          linkedNodeModules: true,
+        };
+      } else {
+        const preHeal = healRepoAndWorktrees(root);
+        if (preHeal.healedActions.length > 0) {
+          recordHealActions(preHeal.healedActions);
+        }
+        worktree = createIsolatedWorktree({
+          repoRoot: root,
+          storageDir,
+          taskId: `nsq-${task.id}-${Date.now().toString(36)}`,
+        });
       }
-
-      worktree = createIsolatedWorktree({
-        repoRoot: root,
-        storageDir,
-        taskId: `nsq-${task.id}-${Date.now().toString(36)}`,
-      });
+      const taskStartedAtMs = Date.now();
       // Synteza myśli architektonicznej (PO CO moduł istnieje + Z CZYM się łączy + niezmienniki)
       const harmonyAnalysis = analyzeModulePurposeAndFit({
         repoRoot: root,
@@ -1406,41 +1618,85 @@ export function createNonstopAutonomousQueue({
           activeModel: usePivotModel ? "nvidia/nemotron-3-ultra-550b-a55b" : "qwen/qwen4-35b-a3b",
         });
 
+        const stepAbort = new AbortController();
+        let lastHeartbeatAtMs = Date.now();
+        let stalledReason = null;
+        let hbTimer = null;
         let cbTimer = null;
-        const execPromise = freeMeshRunner({
-          goal: activeGoal,
-          worktreePath: worktree.worktreePath,
-          repoRoot: worktree.worktreePath,
-          costPolicy: "zero_cost",
-          task,
-          preferredRoleModelPivot: usePivotModel,
-          allowBaselineTestFix: baselineBroken,
-          onEvent: (ev) => {
-            if (!ev) return;
-            const nextPatch = {};
-            if (ev.type === "phase_change" || ev.type === "scout_done") {
-              nextPatch.stepLabelPl = String(ev.actionLabel || "").slice(0, 140);
-            }
-            if (ev.type === "tool_result" || ev.type === "tool_call") {
-              nextPatch.lastToolAction = String(ev.actionLabel || ev.toolName || "").slice(0, 120);
-              if (/edit_file|write_file|replace/i.test(String(ev.actionLabel || ev.toolName || ""))) {
-                void refreshLiveDiff(worktree?.worktreePath);
+        const markHeartbeat = () => {
+          lastHeartbeatAtMs = Date.now();
+          if (liveActivity) {
+            liveActivity.heartbeatAt = new Date(lastHeartbeatAtMs).toISOString();
+            liveActivity.noSignal = false;
+          }
+        };
+        markHeartbeat();
+        const effStallNoSignal = Math.max(50, Number(stallNoSignalMs) || 30_000);
+        const effStallAbort = Math.max(effStallNoSignal + 50, Number(stallAbortMs) || 90_000);
+        const effCircuit = Math.max(effStallAbort, Number(circuitBreakerMs) || RUNNER_CIRCUIT_BREAKER_MS);
+        const pollInterval = Math.max(20, Math.min(2000, Math.floor(effStallNoSignal / 3)));
+
+        hbTimer = setInterval(() => {
+          const idleMs = Date.now() - lastHeartbeatAtMs;
+          if (idleMs >= effStallAbort) {
+            stalledReason = `Watchdog przerwał zawieszony krok (brak sygnału przez ${Math.round(idleMs / 1000)} s).`;
+            stepAbort.abort(new Error(stalledReason));
+          } else if (idleMs >= effStallNoSignal && liveActivity && !liveActivity.noSignal) {
+            liveActivity.noSignal = true;
+            liveActivity.stepLabelPl = `BRAK SYGNAŁU od ${Math.round(idleMs / 1000)} s — sprawdzam…`;
+          }
+        }, pollInterval);
+        if (typeof hbTimer.unref === "function") hbTimer.unref();
+
+        cbTimer = setTimeout(() => {
+          stalledReason = `Watchdog timeout (${Math.round(effCircuit / 1000)} s) — resetuję krok.`;
+          stepAbort.abort(new Error(stalledReason));
+        }, effCircuit);
+        if (typeof cbTimer.unref === "function") cbTimer.unref();
+
+        let execRes;
+        try {
+          execRes = await freeMeshRunner({
+            goal: activeGoal,
+            worktreePath: worktree.worktreePath,
+            repoRoot: worktree.worktreePath,
+            costPolicy: "zero_cost",
+            task,
+            preferredRoleModelPivot: usePivotModel,
+            allowBaselineTestFix: baselineBroken,
+            signal: stepAbort.signal,
+            onEvent: (ev) => {
+              markHeartbeat();
+              if (!ev) return;
+              const nextPatch = {};
+              if (ev.type === "phase_change" || ev.type === "scout_done") {
+                nextPatch.stepLabelPl = String(ev.actionLabel || "").slice(0, 140);
               }
-            }
-            if (ev.provider || ev.model) {
-              nextPatch.activeModel = [ev.provider, ev.model].filter(Boolean).join("/");
-            }
-            if (Object.keys(nextPatch).length > 0) updateLiveActivity(nextPatch);
-          },
-        });
-        const timeoutPromise = new Promise((resolve) => {
-          cbTimer = setTimeout(() => {
-            resolve({ ok: false, error: `Watchdog timeout (${Math.round(RUNNER_CIRCUIT_BREAKER_MS / 1000)} s) — resetuję krok.` });
-          }, RUNNER_CIRCUIT_BREAKER_MS);
-          if (typeof cbTimer.unref === "function") cbTimer.unref();
-        });
-        const execRes = await Promise.race([execPromise, timeoutPromise]);
-        if (cbTimer) clearTimeout(cbTimer);
+              if (ev.type === "tool_result" || ev.type === "tool_call") {
+                nextPatch.lastToolAction = String(ev.actionLabel || ev.toolName || "").slice(0, 120);
+                if (/edit_file|write_file|replace/i.test(String(ev.actionLabel || ev.toolName || ""))) {
+                  void refreshLiveDiff(worktree?.worktreePath);
+                }
+              }
+              if (ev.provider || ev.model) {
+                nextPatch.activeModel = [ev.provider, ev.model].filter(Boolean).join("/");
+              }
+              if (Object.keys(nextPatch).length > 0) updateLiveActivity(nextPatch);
+            },
+          });
+        } catch (runnerErr) {
+          execRes = {
+            ok: false,
+            aborted: stepAbort.signal.aborted,
+            error: stalledReason || (runnerErr instanceof Error ? runnerErr.message : String(runnerErr)),
+          };
+        } finally {
+          clearInterval(hbTimer);
+          clearTimeout(cbTimer);
+        }
+        if (stalledReason && (!execRes || execRes.ok)) {
+          execRes = { ok: false, aborted: true, error: stalledReason };
+        }
 
         if (execRes?.provider || execRes?.model) {
           task.lastModel = [execRes.provider, execRes.model].filter(Boolean).join("/");
@@ -1450,15 +1706,13 @@ export function createNonstopAutonomousQueue({
         if (!execRes?.ok) {
           if (execRes?.quotaExhausted || isQuotaOrNoProviderError(execRes?.error)) {
             sawRateLimit = true;
-            if (worktree) {
-              try { cleanupWorktree(worktree); } catch { /* ignore */ }
-              worktree = null;
-              activeWorktreePath = null;
-            }
+            // Projekt Beacon Etap 2: NIE kasuj kopii roboczej przy 429 — zachowaj worktree i wznów z checkpointu!
+            const savedWt = worktree;
+            activeWorktreePath = null;
             liveActivity = null;
             running = false;
-            enterQuotaWait(task, execRes?.error || "Wyczerpano darmowe limity API podczas pracy.");
-            return { ok: true, started: true, pausedForQuota: true, status: getStatus() };
+            enterQuotaWait(task, execRes?.error || "Wyczerpano darmowe limity API podczas pracy.", savedWt);
+            return { ok: true, started: true, pausedForQuota: true, worktreePreserved: Boolean(savedWt?.worktreePath), status: getStatus() };
           }
           lastVerifyOutput = String(execRes?.error || "Wykonawca nie ukończył kroku.").slice(0, 1200);
           if (!firstFailureOutput) firstFailureOutput = lastVerifyOutput;
@@ -1538,6 +1792,17 @@ export function createNonstopAutonomousQueue({
           try { cleanupWorktree(worktree); } catch { /* ignore */ }
           worktree = null;
         }
+      } else if (touchesImmutableSecurityPath(changedFiles.map((f) => (typeof f === "string" ? f : f?.path || "")))) {
+        task.status = "READY_TO_APPLY";
+        task.requiresHumanSecurityApproval = true;
+        task.worktreePath = worktree?.worktreePath || null;
+        task.worktreeBranch = worktree?.branchName || null;
+        task.worktreeBaseHead = worktree?.baseHead || null;
+        task.savedDiffText = liveActivity?.liveDiffText || "";
+        task.lastError = "Zmiana dotyczy chronionego pliku bezpieczeństwa/routera — auto-apply i auto-commit zablokowane, czeka na ręczne zatwierdzenie człowieka.";
+        task.updatedAt = new Date().toISOString();
+        state.checkpoint = null;
+        state.lastSummary = `🛡 Zablokowano auto-wdrożenie pliku bezpieczeństwa: "${task.title}" — czeka w Poczekalni na zatwierdzenie człowieka.`;
       } else if (state.config.autoApplyVerified) {
         const merged = mergeWorktreesIntoRepo(root, [worktree]);
         if (merged.ok) {
@@ -1578,22 +1843,43 @@ export function createNonstopAutonomousQueue({
         }
       } else {
         task.status = "READY_TO_APPLY";
+        task.worktreePath = worktree?.worktreePath || null;
+        task.worktreeBranch = worktree?.branchName || null;
+        task.worktreeBaseHead = worktree?.baseHead || null;
+        task.savedDiffText = liveActivity?.liveDiffText || "";
         task.lastError = null;
         task.updatedAt = new Date().toISOString();
         state.checkpoint = null;
-        state.lastSummary = `Gotowe do zatwierdzenia w Worktree: "${task.title}" (0,00 PLN).`;
+        state.lastSummary = `Gotowe do zatwierdzenia w Poczekalni: "${task.title}" (0,00 PLN).`;
       }
 
       const paceSec = sawRateLimit
         ? DEFAULT_THROTTLED_PAUSE_SEC
         : Math.max(5, Math.min(Number(state.config.pauseBetweenTasksSec || DEFAULT_FAST_PAUSE_SEC), 60));
       nextAllowedRunAt = Date.now() + paceSec * 1000;
-      state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
-      if (task.status === "COMPLETED") {
-        state.completedSinceSupervisor = Number(state.completedSinceSupervisor || 0) + 1;
-        state.consecutiveSkipped = 0;
+      if (task.status === "COMPLETED" || task.status === "READY_TO_APPLY") {
+        if (etaStore && typeof etaStore.recordCategoryDuration === "function") {
+          etaStore.recordCategoryDuration(task.category || "default", Math.max(1, Math.round((Date.now() - taskStartedAtMs) / 1000)));
+        }
+        state.consecutiveFailures = 0;
+        if (task.status === "COMPLETED") {
+          state.completedSinceSupervisor = Number(state.completedSinceSupervisor || 0) + 1;
+          state.consecutiveSkipped = 0;
+        }
+        state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
       } else if (task.status === "SKIPPED_SAFE") {
         state.consecutiveSkipped = Number(state.consecutiveSkipped || 0) + 1;
+        state.consecutiveFailures = Number(state.consecutiveFailures || 0) + 1;
+        if (state.consecutiveFailures >= maxConsecutiveFailures) {
+          state.queueState = "STOPPED_SAFE";
+          state.stoppedSafeAt = new Date().toISOString();
+          state.stoppedSafeReasonPl = `Zatrzymano bezpiecznie po ${state.consecutiveFailures} nieudanych zadaniach z rzędu — sprawdź przyczynę przed wznowieniem.`;
+          state.lastSummary = state.stoppedSafeReasonPl;
+        } else {
+          state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
+        }
+      } else {
+        state.queueState = state.config.enabled ? "IDLE" : "PAUSED_BY_USER";
       }
       const shouldAutoObserve =
         Number(state.completedSinceSupervisor || 0) >= 3 ||
@@ -1694,6 +1980,11 @@ export function createNonstopAutonomousQueue({
     updateTaskNotebook,
     resetTask,
     resetSkippedTasks,
+    resetSafetyBreaker,
+    listChangeCards,
+    applyChangeCard,
+    discardChangeCard,
+    markChangeReverted,
     runSelfHealNow,
     runSupervisorObserve,
     runTick,

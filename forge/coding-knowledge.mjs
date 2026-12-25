@@ -75,14 +75,22 @@ export const JARVIS_SHORTCUTS_PLAYBOOK = [
   "3. Ctrl+Shift+R: Zrestartuj serwer Forge.",
 ].join("\n");
 
-export const getSwePlaybookForRole = (role) => {
+export const getSwePlaybookForRole = (role, opts = {}) => {
   switch (role) {
-    case 'architect': return ARCHITECT_SWE_PLAYBOOK;
-    case 'developer': return DEVELOPER_SWE_PLAYBOOK;
-    case 'debugger': return DEBUGGER_ANTI_LOOP_PLAYBOOK;
-    case 'reviewer': return REVIEWER_SWE_PLAYBOOK;
-    case 'cli': return CLI_HARNESS_SWE_PLAYBOOK;
-    default: return '';
+    case "architect":
+      return ARCHITECT_SWE_PLAYBOOK;
+    case "developer": {
+      const base = opts?.compact ? DEVELOPER_COMPACT_SWE_PLAYBOOK : DEVELOPER_SWE_PLAYBOOK;
+      return opts?.isPivotOrDebug ? `${base}\n${DEBUGGER_ANTI_LOOP_PLAYBOOK}` : base;
+    }
+    case "debugger":
+      return DEBUGGER_ANTI_LOOP_PLAYBOOK;
+    case "reviewer":
+      return REVIEWER_SWE_PLAYBOOK;
+    case "cli":
+      return CLI_HARNESS_SWE_PLAYBOOK;
+    default:
+      return "";
   }
 };
 

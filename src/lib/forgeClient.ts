@@ -510,7 +510,7 @@ export function resetForgeSessionCache(): void {
   cachedSession = null;
 }
 
-async function forgeFetch<T>(pathAndQuery: string, init: RequestInit = {}, baseUrl = FORGE_DEFAULT_URL): Promise<T> {
+export async function forgeFetch<T>(pathAndQuery: string, init: RequestInit = {}, baseUrl = FORGE_DEFAULT_URL): Promise<T> {
   let sess = await ensureSession(baseUrl);
   const doCall = async (s: ForgeSession) => {
     const res = await fetchTimeout(`${s.url}${pathAndQuery}`, {
@@ -2463,3 +2463,5 @@ export async function updateForgeWeakPointsConfig(patch: {
     };
   }
 }
+
+export * from "./forgeQuotaClient";
