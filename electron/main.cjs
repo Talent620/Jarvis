@@ -76,6 +76,7 @@ const { createDocBrainFts5 } = requireElectronModule("doc-brain-fts5.cjs");
 const { createSafeStorageVault } = requireElectronModule("safe-storage-vault.cjs");
 const { createDownloadsGuardian } = requireElectronModule("downloads-guardian.cjs");
 const { createRollbackStaging } = require("./rollback-staging.cjs");
+const { createNervousSystem } = require("./nervous-system.cjs");
 const { prepareAndPairBrowserBridge, installBrowserExtensionPackage } = requireElectronModule("browser-bridge-installer.cjs");
 const { detectTailscaleStatus } = requireElectronModule("tailscale-mesh.cjs");
 const START_IN_TRAY = process.argv.includes("--tray") || process.argv.includes("--minimized");
@@ -712,9 +713,33 @@ function ensureTray() {
           },
         },
         {
-          label: "✨ Pływający Szept (Ctrl+Shift+Spacja)",
+          label: "✨ Pływający Szept (Alt+Shift+J)",
           click: () => {
             if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
+          },
+        },
+        {
+          label: "⏪ Cofnij ostatnią zmianę pliku",
+          click: () => {
+            if (rollbackStagingInstance) {
+              const r = rollbackStagingInstance.restoreLatestSnapshot();
+              try {
+                if (Notification.isSupported()) {
+                  new Notification({
+                    title: "JARVIS Time-Travel",
+                    body: r && r.ok
+                      ? `Przywrócono plik: ${path.basename(r.restoredPath || "")}`
+                      : "Brak migawek plików do cofnięcia.",
+                  }).show();
+                }
+              } catch { /* ignore */ }
+            }
+          },
+        },
+        {
+          label: "↻ Napraw połączenia / Zwolnij RAM",
+          click: () => {
+            if (nervousSystemInstance) void nervousSystemInstance.healNow({ reason: "tray", trimRam: true }).catch(() => {});
           },
         },
         {
@@ -1087,6 +1112,10 @@ function registerDesktopControl() {
   const workspaceTools = createWorkspaceTools({
     root: path.join(app.getPath("documents"), "JARVIS Workspace"),
     openExternal: (url) => shell.openExternal(url),
+    onBeforeModifyFile: (targetPath, meta) => {
+      if (rollbackStagingInstance) return rollbackStagingInstance.stageFileSnapshot(targetPath, meta);
+      return null;
+    },
   });
   stdioMcp = createStdioMcpManager({ root: workspaceTools.root });
   ipcMain.handle("jarvis:agent-tool", async (event, payload) => {
@@ -1369,10 +1398,12 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:live-ensure-local", async (event, url) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    if (nervousSystemInstance) nervousSystemInstance.markLiveStoppedByUser(false);
     return localLive().ensure(url || "http://127.0.0.1:3230");
   });
   ipcMain.handle("jarvis:live-stop-local", async (event) => {
     if (!isTrustedIpc(event)) return { ok: false, error: "forbidden" };
+    if (nervousSystemInstance) nervousSystemInstance.markLiveStoppedByUser(true);
     return localLive().stop();
   });
   ipcMain.handle("jarvis:local-engines-status", async (event) => {
@@ -2732,11 +2763,21 @@ function registerDesktopControl() {
   });
   ipcMain.handle("jarvis:local-files-write", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
-    return writeLocalFile(payload && typeof payload === "object" ? payload : {});
+    return writeLocalFile(payload && typeof payload === "object" ? payload : {}, {
+      onBeforeModifyFile: (targetPath, meta) => {
+        if (rollbackStagingInstance) return rollbackStagingInstance.stageFileSnapshot(targetPath, meta);
+        return null;
+      },
+    });
   });
   ipcMain.handle("jarvis:local-files-manage", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
-    return manageLocalPath(payload && typeof payload === "object" ? payload : {});
+    return manageLocalPath(payload && typeof payload === "object" ? payload : {}, {
+      onBeforeModifyFile: (targetPath, meta) => {
+        if (rollbackStagingInstance) return rollbackStagingInstance.stageFileSnapshot(targetPath, meta);
+        return null;
+      },
+    });
   });
   ipcMain.handle("jarvis:display-control", async (event, payload) => {
     if (!isTrustedIpc(event)) return { ok: false, status: "FAILED", error: "err:forbidden" };
@@ -3170,6 +3211,8 @@ let ghostOverlayInstance = null;
 let remoteWandSession = null;
 let docBrainInstance = null;
 let whisperHudInstance = null;
+let rollbackStagingInstance = null;
+let nervousSystemInstance = null;
 let telegramBridgeInstance = null;
 
 function getDocBrain() {
@@ -3552,7 +3595,7 @@ if (!gotLock) {
         if (goalServiceInstance) void goalServiceInstance.command({ action: "stop_all" }).catch(() => {});
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("jarvis:omni-abort");
       });
-      // Globalny „Pływający Szept” nad każdą aplikacją (Ctrl+Shift+Spacja + opcjonalnie Alt+Spacja).
+      // Globalny „Pływający Szept” / Ghost HUD nad każdą aplikacją (Alt+Shift+J, Ctrl+Shift+Spacja, Alt+Spacja).
       whisperHudInstance = createWhisperHud({
         BrowserWindow,
         screen,
@@ -3560,8 +3603,12 @@ if (!gotLock) {
         shell,
         getDocBrain,
         redactSecrets: redactCrashSecrets,
+        getNervousStatus: () => (nervousSystemInstance ? nervousSystemInstance.getStatus() : null),
         onDispatchCommand: (payload) => {
-          summonWindow();
+          const quietActions = new Set(["remember_forever", "forget_memory", "undo_last", "grace_cancel", "nervous_heal", "sleep_cycle"]);
+          if (!quietActions.has(String(payload && payload.action || ""))) {
+            summonWindow();
+          }
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send("jarvis:whisper-command", payload);
           }
@@ -3570,6 +3617,13 @@ if (!gotLock) {
       globalShortcut.register("CommandOrControl+Shift+Space", () => {
         if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
       });
+      try {
+        globalShortcut.register("Alt+Shift+J", () => {
+          if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
+        });
+      } catch {
+        /* skrót zajęty — zostają pozostałe */
+      }
       try {
         globalShortcut.register("Alt+Space", () => {
           if (whisperHudInstance) void whisperHudInstance.toggle().catch(() => {});
@@ -3607,7 +3661,7 @@ if (!gotLock) {
       const dg = getDownloadsGuardian();
       return enabled ? dg.start() : dg.stop();
     });
-    const rollbackStagingInstance = createRollbackStaging();
+    rollbackStagingInstance = createRollbackStaging();
     ipcMain.handle("jarvis:rollback-stage", (event, payload = {}) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       return rollbackStagingInstance.stageFileSnapshot(payload && payload.targetPath, payload && payload.meta);
@@ -3616,9 +3670,34 @@ if (!gotLock) {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       return rollbackStagingInstance.restoreSnapshot(String(snapshotId || ""));
     });
+    ipcMain.handle("jarvis:rollback-restore-latest", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return rollbackStagingInstance.restoreLatestSnapshot();
+    });
     ipcMain.handle("jarvis:rollback-status", (event) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       return rollbackStagingInstance.getRollbackStatus();
+    });
+    nervousSystemInstance = createNervousSystem({
+      localLive,
+      localSiteOs,
+      localOllama,
+      getBrowserBridge,
+      getMainWindow: () => mainWindow,
+      ensureRamRuntimeDir,
+    });
+    ipcMain.handle("jarvis:nervous-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return nervousSystemInstance.getStatus();
+    });
+    ipcMain.handle("jarvis:nervous-heal", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return await nervousSystemInstance.healNow(payload || {});
+    });
+    ipcMain.handle("jarvis:whisper-hud-sync-grace", (event, payload) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      if (!whisperHudInstance || typeof whisperHudInstance.setGraceState !== "function") return { ok: false };
+      return whisperHudInstance.setGraceState(Array.isArray(payload) ? payload : []);
     });
     ipcMain.handle("jarvis:browser-ext-prepare-pair", async (event) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
@@ -3901,6 +3980,7 @@ if (!gotLock) {
     void getBrowserBridge().ensureStarted();
     getGoalService().start();
     getEventEngine().start();
+    if (nervousSystemInstance) nervousSystemInstance.start();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -3943,6 +4023,10 @@ if (!gotLock) {
     if (eventEngineInstance) {
       eventEngineInstance.stop();
       eventEngineInstance = null;
+    }
+    if (nervousSystemInstance) {
+      nervousSystemInstance.stop();
+      nervousSystemInstance = null;
     }
     if (agyK53Manager) {
       try { agyK53Manager.stopTask(); } catch { /* ignore */ }

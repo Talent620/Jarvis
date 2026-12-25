@@ -426,6 +426,7 @@ export interface HypocampusSleepReport {
   spokenLine: string;
   openLoopsCount: number;
   lessonsCount: number;
+  compiledReflexesCount?: number;
   urgent: boolean;
   driveSyncTriggered: boolean;
 }
@@ -450,6 +451,15 @@ export async function runHypocampusSleepCycle(
     now,
   });
 
+  let compiledReflexesCount = 0;
+  try {
+    const compiler = await import("./skillCompiler");
+    const compiled = compiler.compileEligibleProcedures(2);
+    compiledReflexesCount = compiled.total;
+  } catch {
+    /* ignore w środowisku bez skillCompiler */
+  }
+
   const openList = cons.open_loops.filter((l) => l.status === "open").slice(0, 5);
   const topActions = openList.length
     ? openList.map((l, idx) => `${idx + 1}. [${l.priority}] ${l.promise || l.topic}`).join("\n")
@@ -459,6 +469,7 @@ export async function runHypocampusSleepCycle(
     `PORANNY RAPORT PRZEŁOMÓW (${cons.date})`,
     `Podsumowanie dnia: ${cons.daySummary}`,
     `Utrwalone zasady stylu: ${cons.user_lessons.length}`,
+    `Skompilowane odruchy (0 tokenów): ${compiledReflexesCount}`,
     `Otwarte wątki do domknięcia (${openList.length}):`,
     topActions,
     cons.urgent && cons.urgentReasons.length
@@ -511,6 +522,7 @@ export async function runHypocampusSleepCycle(
     spokenLine,
     openLoopsCount: openList.length,
     lessonsCount: cons.user_lessons.length,
+    compiledReflexesCount,
     urgent: cons.urgent,
     driveSyncTriggered,
   };

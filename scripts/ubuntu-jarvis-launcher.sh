@@ -2,10 +2,19 @@
 # JARVIS 7.0 — Dynamiczny launcher Ubuntu (automatyczna detekcja GPU + GNOME Keyring + RAM /dev/shm)
 set -u
 
-REPO_DIR="${JARVIS_REPO_DIR:-/home/ubuntu/Jarvis-latest}"
+REPO_DIR="${JARVIS_REPO_DIR:-$HOME/Jarvis-latest}"
 cd "$REPO_DIR" || exit 1
 [ -f dist/index.html ] || npm run build
 
+# Automatyczne wykrycie aktywnego wyświetlacza X11 (np. :1 lub :0)
+if [ -z "${DISPLAY:-}" ]; then
+  if [ -d /tmp/.X11-unix ]; then
+    FIRST_X="$(ls -1 /tmp/.X11-unix/ 2>/dev/null | grep -E '^X[0-9]+$' | sort -tX -k2 -n | head -1 || true)"
+    if [ -n "$FIRST_X" ]; then
+      export DISPLAY=":${FIRST_X#X}"
+    fi
+  fi
+fi
 export DISPLAY="${DISPLAY:-:0}"
 
 # 1. Lekki katalog w RAM (ochrona nośnika USB 3.0)
@@ -44,6 +53,11 @@ else
 fi
 
 export JARVIS_DETECTED_GPU_MODE="$GPU_MODE"
+# Automatyczny bezpiecznik sterty V8 dla maszyn z <= 4,8 GB RAM (gdy dokupisz RAM, limit znika sam!)
+MEM_TOTAL_MB="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+if [ "${MEM_TOTAL_MB:-0}" -gt 0 ] && [ "$MEM_TOTAL_MB" -le 4800 ]; then
+  GPU_FLAGS+=(--js-flags=--max-old-space-size=768)
+fi
 if [[ "${NODE_OPTIONS:-}" != *"dns-result-order=ipv4first"* ]]; then
   export NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first --no-network-family-autoselection"
 fi

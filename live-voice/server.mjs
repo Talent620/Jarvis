@@ -1510,6 +1510,26 @@ export function createLiveVoiceServer(opts = {}) {
         return replyJson(req, res, 201, { ok: true, item });
       }
 
+      if (req.method === "POST" && pathname === "/api/memory/forget") {
+        const body = await readJsonBody(req);
+        const query = String(body.query || body.key || "").trim();
+        if (!query) return replyJson(req, res, 400, { ok: false, error: "Brak frazy do zapomnienia." });
+        const result = typeof memoryStore.forgetByQuery === "function"
+          ? memoryStore.forgetByQuery(query)
+          : { removed: 0, ids: [] };
+        return replyJson(req, res, 200, { ok: true, ...result });
+      }
+
+      if (req.method === "POST" && pathname === "/api/memory/remember-forever") {
+        const body = await readJsonBody(req);
+        const text = String(body.text || body.content || body.value || "").trim();
+        if (!text) return replyJson(req, res, 400, { ok: false, error: "Brak treści do zapamiętania na zawsze." });
+        const item = typeof memoryStore.rememberForever === "function"
+          ? memoryStore.rememberForever(text, body.sessionId || "owner_forever")
+          : memoryStore.addMemory({ category: "forever", content: text, importance: 1.0, sourceSession: body.sessionId || "owner_forever" });
+        return replyJson(req, res, 201, { ok: Boolean(item), item });
+      }
+
       const memIdMatch = pathname.match(/^\/api\/memory\/([^/]+)$/);
       if (memIdMatch) {
         const id = decodeURIComponent(memIdMatch[1]);
@@ -2048,9 +2068,23 @@ export function createLiveVoiceServer(opts = {}) {
 
       // 3) Selektywna ekstrakcja faktów do pamięci długoterminowej (pominięta w trybie Incognito!)
       if (!sessionIncognito) {
-        const newlySaved = memoryStore.extractAndPersist(sessionId, cleanText);
-        if (newlySaved.length) {
-          sendEvent({ type: "memory_saved", turnId, items: newlySaved });
+        const forgetVoiceMatch = cleanText.match(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis[, ]+)?(?:zapomnij|usu[ńn]\s+z\s+pami[ęe]ci|wykasuj\s+z\s+pami[ęe]ci)(?:\s+wszystko\s+o|\s+o\s+tym\s+[żz]e|\s+o|\s+[żz]e|\s*[:,])?\s+(.+)/i);
+        const foreverVoiceMatch = cleanText.match(/\bzapami[ęe]taj(?:\s+to)?\s+na\s+(?:zawsze|sta[łl]e)(?:\s*[:,]|\s+[żz]e|\s+i[żz])?\s+(.+)/i);
+        if (forgetVoiceMatch && forgetVoiceMatch[1] && typeof memoryStore.forgetByQuery === "function") {
+          const forgotten = memoryStore.forgetByQuery(forgetVoiceMatch[1].trim());
+          if (forgotten && forgotten.removed > 0) {
+            sendEvent({ type: "memory_forgotten", turnId, removed: forgotten.removed, ids: forgotten.ids });
+          }
+        } else if (foreverVoiceMatch && foreverVoiceMatch[1] && typeof memoryStore.rememberForever === "function") {
+          const savedForever = memoryStore.rememberForever(foreverVoiceMatch[1].trim(), sessionId);
+          if (savedForever) {
+            sendEvent({ type: "memory_saved", turnId, items: [savedForever], forever: true });
+          }
+        } else {
+          const newlySaved = memoryStore.extractAndPersist(sessionId, cleanText);
+          if (newlySaved.length) {
+            sendEvent({ type: "memory_saved", turnId, items: newlySaved });
+          }
         }
       }
 

@@ -434,6 +434,13 @@ function createWorkspaceTools(options) {
         if (fs.existsSync(target)) {
           const stamp = new Date().toISOString().replace(/[:.]/g, "-");
           fs.copyFileSync(target, path.join(backupDir, `${stamp}-${path.basename(target)}`));
+          if (typeof options.onBeforeModifyFile === "function") {
+            try {
+              options.onBeforeModifyFile(target, { actionId: "system_files_write", tool: "system_files_write" });
+            } catch {
+              /* snapshot best-effort */
+            }
+          }
         }
         fs.writeFileSync(target, content, "utf8");
         result = { ok: true, path: path.relative(root, target), bytes: Buffer.byteLength(content) };

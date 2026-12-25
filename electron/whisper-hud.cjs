@@ -71,7 +71,18 @@ function buildWhisperHtml(token) {
   .clip.is-err .clip-h{color:#fde68a}
   .clip-b{color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:monospace;font-size:11px}
   .actions{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .actions2{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .nervous{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid rgba(45,212,191,.28);border-radius:9px;background:#06101f;padding:5px 9px;font-size:11px;color:#cbd5e1}
+  .nervous.is-tight{border-color:rgba(245,158,11,.6);color:#fde68a}
+  .nervous.is-critical{border-color:rgba(239,68,68,.75);color:#fecaca}
+  .nervous .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;margin-right:6px}
+  .nervous.is-tight .dot{background:#f59e0b}
+  .nervous.is-critical .dot{background:#ef4444}
+  .grace{display:none;align-items:center;justify-content:space-between;gap:8px;border:1px solid rgba(245,158,11,.75);border-radius:9px;background:rgba(245,158,11,.12);padding:6px 9px;font-size:11.5px;color:#fde68a}
+  .grace.is-on{display:flex}
   .btn{height:36px;border-radius:9px;border:1px solid rgba(148,163,184,.24);background:#0f192d;color:#e2e8f0;font-size:11.5px;font-weight:600;cursor:pointer;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .btn.sm{height:30px;font-size:11px}
+  .btn.stop{background:rgba(239,68,68,.24);border-color:rgba(239,68,68,.75);color:#fecaca;height:26px;padding:0 9px;font-size:11px}
   .btn:hover{border-color:#2dd4bf;color:#5eead4}
   .btn.pri{background:linear-gradient(135deg,#0d9488,#0284c7);border-color:#2dd4bf;color:#fff}
   .results{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
@@ -85,9 +96,17 @@ function buildWhisperHtml(token) {
 </head>
 <body>
 <div class="shell">
+  <div class="nervous" id="nervousBar">
+    <span id="nervousText"><span class="dot"></span>Łączenie z układem nerwowym…</span>
+    <button type="button" class="res-open" id="aHeal" title="Napraw połączenia i zwolnij RAM">↻ Połącz</button>
+  </div>
+  <div class="grace" id="graceBar">
+    <span id="graceText">⏳ Akcja w Oknie Łaski…</span>
+    <button type="button" class="btn stop" id="aGraceStop">🛑 Zatrzymaj</button>
+  </div>
   <div class="top">
     <span class="spark">⚡</span>
-    <input id="q" type="text" placeholder="Zapytaj JARVIS-a, przeszukaj pliki FTS5 lub wciśnij Enter…" autofocus />
+    <input id="q" type="text" placeholder="Zapytaj JARVIS-a, zapamiętaj na zawsze, zapomnij lub szukaj w plikach…" autofocus />
     <button type="button" class="esc" id="escBtn">Esc</button>
   </div>
   <div id="clipBox" style="display:none"></div>
@@ -98,10 +117,16 @@ function buildWhisperHtml(token) {
     <button type="button" class="btn" id="aBoard">🏛 Rada 2 Głosy</button>
     <button type="button" class="btn" id="aLive">🎙 Live</button>
   </div>
+  <div class="actions2">
+    <button type="button" class="btn sm" id="aRemForever">🔒 Na zawsze</button>
+    <button type="button" class="btn sm" id="aForget">🧹 Zapomnij</button>
+    <button type="button" class="btn sm" id="aUndo">⏪ Cofnij</button>
+    <button type="button" class="btn sm" id="aSleep">🌙 Sen / Skille</button>
+  </div>
   <div class="results" id="results"></div>
   <div class="foot">
     <span id="status">Gotowy · lokalny indeks FTS5 + JARVIS</span>
-    <span>Ctrl+Shift+Spacja / Alt+Spacja</span>
+    <span>Alt+Shift+J · Ctrl+Shift+Spacja</span>
   </div>
 </div>
 <script>
@@ -199,14 +224,54 @@ function buildWhisperHtml(token) {
     if(e.key === "Escape"){ api("/whisper/hide", {}); }
     else if(e.key === "Enter"){ e.preventDefault(); sendCmd("ask"); }
   });
+  function refreshHudState(){
+    api("/api/hud-state").then(function(d){
+      if(!d || !d.ok) return;
+      var nb = document.getElementById("nervousBar");
+      var nt = document.getElementById("nervousText");
+      var n = d.nervous || null;
+      if(n && nb && nt){
+        var ram = n.ram || {};
+        var svc = n.services || {};
+        var lvl = ram.level || "ok";
+        nb.className = "nervous" + (lvl === "critical" ? " is-critical" : (lvl === "tight" ? " is-tight" : ""));
+        var liveMark = svc.liveVoice && svc.liveVoice.running ? "✓" : "○";
+        var olMark = svc.ollama && svc.ollama.running ? "✓" : "○";
+        nt.innerHTML = '<span class="dot"></span>';
+        nt.appendChild(document.createTextNode("RAM " + (ram.usedPct || 0) + "% (" + (ram.availableMb || 0) + " MB wolne) · Live " + liveMark + " · Ollama " + olMark));
+      }
+      var gb = document.getElementById("graceBar");
+      var gt = document.getElementById("graceText");
+      var g = d.grace;
+      if(gb && gt){
+        if(Array.isArray(g) && g.length > 0){
+          var it = g[0];
+          var secs = Math.max(0, Math.ceil((it.remainingMs || 0) / 1000));
+          gb.className = "grace is-on";
+          gt.textContent = "⏳ " + (it.label || it.tool || "Akcja") + " za " + secs + " s…";
+        } else {
+          gb.className = "grace";
+        }
+      }
+    }).catch(function(){});
+  }
+
   document.getElementById("escBtn").addEventListener("click", function(){ api("/whisper/hide", {}); });
   document.getElementById("aAsk").addEventListener("click", function(){ sendCmd("ask"); });
   document.getElementById("aFix").addEventListener("click", function(){ sendCmd("fix_error"); });
   document.getElementById("aFts").addEventListener("click", runSearch);
   document.getElementById("aBoard").addEventListener("click", function(){ sendCmd("boardroom"); });
   document.getElementById("aLive").addEventListener("click", function(){ sendCmd("live"); });
-  window.addEventListener("focus", refreshClip);
+  document.getElementById("aHeal").addEventListener("click", function(){ sendCmd("nervous_heal"); });
+  document.getElementById("aGraceStop").addEventListener("click", function(){ sendCmd("grace_cancel"); });
+  document.getElementById("aRemForever").addEventListener("click", function(){ sendCmd("remember_forever"); });
+  document.getElementById("aForget").addEventListener("click", function(){ sendCmd("forget_memory"); });
+  document.getElementById("aUndo").addEventListener("click", function(){ sendCmd("undo_last"); });
+  document.getElementById("aSleep").addEventListener("click", function(){ sendCmd("sleep_cycle"); });
+  window.addEventListener("focus", function(){ refreshClip(); refreshHudState(); });
   refreshClip();
+  refreshHudState();
+  setInterval(refreshHudState, 2000);
 })();
 </script>
 </body>
@@ -237,7 +302,7 @@ function readJsonBody(req, maxBytes = 8192) {
   });
 }
 
-function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, hideFn }) {
+function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, hideFn, getNervousStatus, getGraceState }) {
   const token = nodeCrypto.randomBytes(24).toString("hex");
   let server = null;
   let port = 0;
@@ -268,6 +333,20 @@ function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchComma
             res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
             res.end(buildWhisperHtml(token));
             return;
+          }
+          if (urlObj.pathname === "/api/hud-state" && req.method === "GET") {
+            let nervous = null;
+            let grace = [];
+            try {
+              if (typeof getNervousStatus === "function") nervous = getNervousStatus() || null;
+            } catch { /* ignore */ }
+            try {
+              if (typeof getGraceState === "function") {
+                const rawGrace = getGraceState();
+                grace = Array.isArray(rawGrace) ? rawGrace : [];
+              }
+            } catch { /* ignore */ }
+            return sendJson(200, { ok: true, nervous, grace });
           }
           if (urlObj.pathname === "/whisper/context" && req.method === "GET") {
             const rawClip = clipboard && typeof clipboard.readText === "function" ? clipboard.readText() : "";
@@ -340,9 +419,10 @@ function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchComma
   return { ensureStarted, destroy, token };
 }
 
-function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets }) {
+function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, getNervousStatus, getGraceState }) {
   let win = null;
   let visible = false;
+  let syncedGraceState = [];
 
   const hide = () => {
     visible = false;
@@ -358,6 +438,8 @@ function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain
     onDispatchCommand,
     redactSecrets,
     hideFn: hide,
+    getNervousStatus,
+    getGraceState: () => (Array.isArray(syncedGraceState) && syncedGraceState.length ? syncedGraceState : (typeof getGraceState === "function" ? getGraceState() : [])),
   });
 
   async function ensureWindow() {
@@ -366,7 +448,7 @@ function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain
     const disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const wa = disp.workArea || { x: 0, y: 0, width: 1280, height: 720 };
     const w = Math.min(720, Math.max(460, wa.width - 48));
-    const h = 368;
+    const h = 446;
     const x = Math.round(wa.x + (wa.width - w) / 2);
     const y = Math.round(wa.y + 84);
 
@@ -432,7 +514,12 @@ function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain
     srv.destroy();
   }
 
-  return { show, hide, toggle, status, destroy };
+  function setGraceState(items) {
+    syncedGraceState = Array.isArray(items) ? items : [];
+    return { ok: true, count: syncedGraceState.length };
+  }
+
+  return { show, hide, toggle, status, setGraceState, destroy };
 }
 
 module.exports = {

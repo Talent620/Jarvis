@@ -599,6 +599,13 @@ function writeLocalFile(params = {}, opts = {}) {
     if (!fsImpl.existsSync(parent)) {
       fsImpl.mkdirSync(parent, { recursive: true });
     }
+    if (target.exists && typeof opts.onBeforeModifyFile === "function") {
+      try {
+        opts.onBeforeModifyFile(target.realTarget, { actionId: "desktop_files_write", tool: "desktop_files_write", mode });
+      } catch {
+        /* snapshot best-effort nie blokuje zapisu */
+      }
+    }
     if (mode === "append" && target.exists) {
       fsImpl.appendFileSync(target.realTarget, content, "utf8");
     } else {
@@ -752,6 +759,13 @@ function manageLocalPath(params = {}, opts = {}) {
     if (action === "copy") {
       fsImpl.cpSync(src.realTarget, dest.realTarget, { recursive: true, force: false, errorOnExist: Boolean(params.noOverwrite) });
     } else {
+      if (dest.exists && typeof opts.onBeforeModifyFile === "function") {
+        try {
+          opts.onBeforeModifyFile(dest.realTarget, { actionId: "desktop_files_move", tool: "desktop_files_move" });
+        } catch {
+          /* snapshot best-effort */
+        }
+      }
       try {
         fsImpl.renameSync(src.realTarget, dest.realTarget);
       } catch (err) {

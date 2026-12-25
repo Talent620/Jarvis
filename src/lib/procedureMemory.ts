@@ -126,6 +126,11 @@ export function recordProcedureFromRun(run: MultiStepRunSnapshot): StoredProcedu
 
   const nextList = [saved, ...list].slice(0, MAX_PROCEDURES);
   writeRaw(JSON.stringify(nextList));
+  if (saved.uses >= 2) {
+    void import("./skillCompiler")
+      .then((m) => { m.compileEligibleProcedures(2); })
+      .catch(() => { /* ignore */ });
+  }
   return saved;
 }
 

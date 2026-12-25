@@ -3,7 +3,7 @@ import { fetchTimeout, appTokenHeader } from "./http";
 import { embedLocal, localEmbedUsable, LOCAL_EMBED_TAG } from "./localEmbed";
 import { durability, memoryScore } from "./memoryScore";
 import { mmrSelect, reciprocalRankFusion, keywordScore } from "./rag";
-import { activeMemoryFacts, buildCoreMemoryBlock, invalidateConflictingFacts } from "./coreMemory";
+import { activeMemoryFacts, buildCoreMemoryBlock, invalidateConflictingFacts, normalizeFactTopic } from "./coreMemory";
 import type { MemoryFact } from "../types";
 
 // Tag modelu embeddingów — porównujemy tylko wektory z tego samego modelu (różne wymiary).
@@ -230,11 +230,247 @@ export async function ensureIndexed(): Promise<void> {
 /** Usuń pojedynczy fakt po id (Centrum Pamięci — kontrola użytkownika). */
 export function deleteFact(id: string): void {
   store.setData((d) => { d.memory = d.memory.filter((m) => m.id !== id); });
+  cachedFacts = null;
+  scopedCachedFacts.clear();
 }
 
 /** Przypnij/odepnij fakt (przypięte nie są kasowane przy limicie). */
 export function setFactPinned(id: string, pinned: boolean): void {
   store.setData((d) => { const m = d.memory.find((x) => x.id === id); if (m) m.pinned = pinned; });
+  cachedFacts = null;
+  scopedCachedFacts.clear();
+}
+
+/** Oznacz/odznacz fakt jako „NA ZAWSZE” (przy włączeniu także automatycznie przypina). */
+export function setFactForever(id: string, forever: boolean): void {
+  store.setData((d) => {
+    const m = d.memory.find((x) => x.id === id);
+    if (m) {
+      m.forever = forever;
+      if (forever) {
+        m.pinned = true;
+        m.useCount = Math.max(5, m.useCount || 0);
+      }
+      m.updatedAt = Date.now();
+    }
+  });
+  cachedFacts = null;
+  scopedCachedFacts.clear();
+}
+
+const MEMORY_STOP_WORDS = new Set<string>([
+  "to", "ze", "i", "w", "z", "na", "do", "od", "po", "o", "u", "a", "nie", "sie", "jest",
+  "mam", "moj", "moja", "moje", "moim", "mojego", "mojej", "moich", "tym", "wszystko", "prosze",
+  "zawsze", "nigdy", "oraz", "ale", "czy", "jak", "juz", "te", "ten", "ta", "ktory",
+  "zapomnij", "usun", "wykasuj", "pamieci",
+]);
+
+function foldPlSimple(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/ą/g, "a")
+    .replace(/ć/g, "c")
+    .replace(/ę/g, "e")
+    .replace(/ł/g, "l")
+    .replace(/ń/g, "n")
+    .replace(/ó/g, "o")
+    .replace(/ś/g, "s")
+    .replace(/[źż]/g, "z")
+    .replace(/[^a-z0-9\s_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Pure: utwórz czysty klucz snake_case z dowolnego zdania/faktu. */
+export function deriveMemoryKey(text: string): string {
+  const folded = foldPlSimple(text).replace(/_/g, " ");
+  const words = folded
+    .split(" ")
+    .filter((w) => w.length >= 2 && !MEMORY_STOP_WORDS.has(w))
+    .slice(0, 4);
+  if (!words.length) {
+    const fallback = folded.split(" ").filter(Boolean).slice(0, 3);
+    return fallback.length ? fallback.join("_").slice(0, 42) : "fakt_trwaly";
+  }
+  return words.join("_").slice(0, 42);
+}
+
+/** Zapisz fakt w pamięci „NA ZAWSZE” (najwyższy priorytet, nigdy nie wygasa, odporny na nadpisanie przez auto-ekstrakcję). */
+export function rememberForever(
+  keyOrText: string,
+  value?: string,
+  opts?: { projectId?: string },
+): MemoryFact {
+  const rawKey = String(keyOrText || "").trim();
+  const rawVal = value !== undefined && String(value).trim().length > 0 ? String(value).trim() : "";
+  const finalVal = rawVal || rawKey;
+  const finalKey = rawVal && rawKey ? rawKey : deriveMemoryKey(finalVal);
+  const projectId = opts && opts.projectId ? opts.projectId : undefined;
+  const now = Date.now();
+  let saved: MemoryFact = {
+    id: uid(),
+    key: finalKey,
+    value: finalVal,
+    projectId,
+    pinned: true,
+    forever: true,
+    createdAt: now,
+    updatedAt: now,
+    valid_from: now,
+    useCount: 5,
+    lastUsedAt: now,
+  };
+  store.setData((d) => {
+    d.memory = d.memory || [];
+    const topic = normalizeFactTopic(finalKey);
+    const existing = d.memory.find(
+      (m) =>
+        !m.invalid_at &&
+        (m.projectId || "") === (projectId || "") &&
+        (m.key === finalKey || (topic.length > 0 && normalizeFactTopic(m.key) === topic)),
+    );
+    if (existing) {
+      existing.key = finalKey;
+      existing.value = finalVal;
+      existing.pinned = true;
+      existing.forever = true;
+      existing.valid_from = now;
+      existing.invalid_at = undefined;
+      existing.updatedAt = now;
+      existing.lastUsedAt = now;
+      existing.useCount = Math.max(5, (existing.useCount || 0) + 1);
+      existing.embedding = undefined;
+      existing.embModel = undefined;
+      saved = existing;
+    } else {
+      d.memory.unshift(saved);
+    }
+    invalidateConflictingFacts(
+      d.memory,
+      { id: saved.id, key: finalKey, value: finalVal, projectId },
+      now,
+      { allowOverwriteForever: true },
+    );
+    pruneMemoryStore(d);
+  });
+  cachedFacts = null;
+  scopedCachedFacts.clear();
+  void ensureIndexed();
+  return saved;
+}
+
+/** Zwróć wszystkie aktywne fakty oznaczone jako „NA ZAWSZE” lub przypięte. */
+export function listForeverMemories(): MemoryFact[] {
+  return activeMemoryFacts(store.data.memory || [])
+    .filter((m) => Boolean(m.forever || m.pinned))
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.forever)) - Number(Boolean(a.forever)) ||
+        (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0),
+    );
+}
+
+export interface ForgetMemoryResult {
+  removedFacts: MemoryFact[];
+  removedOpenLoops: number;
+  removedLessons: number;
+  totalRemoved: number;
+}
+
+function cleanForgetQuery(raw: string): string {
+  return foldPlSimple(raw)
+    .replace(/^(?:(?:hej|ok|ej)\s+)?(?:jarvis\s+)?(?:zapomnij|usun\s+z\s+pamieci|wykasuj\s+z\s+pamieci|forget)\s+/g, "")
+    .replace(/^(?:wszystko\s+o|o\s+tym\s+ze|to\s+ze|o|ze)\s+/g, "")
+    .replace(/^(?:moj|moja|moje|moim|mojego|mojej|moich)\s+/g, "")
+    .replace(/_/g, " ")
+    .trim();
+}
+
+function tokenMatchesPolish(norm: string, tok: string): boolean {
+  if (norm.indexOf(tok) >= 0) return true;
+  if (tok.length >= 5 && norm.indexOf(tok.slice(0, tok.length - 2)) >= 0) return true;
+  return false;
+}
+
+function matchesForgetText(candidate: string, cleanedQuery: string, queryTokens: string[]): boolean {
+  const norm = foldPlSimple(candidate).replace(/_/g, " ");
+  if (!norm || !cleanedQuery) return false;
+  if (norm.indexOf(cleanedQuery) >= 0) return true;
+  if (queryTokens.length >= 1) {
+    let hits = 0;
+    for (let i = 0; i < queryTokens.length; i++) {
+      if (tokenMatchesPolish(norm, queryTokens[i])) hits++;
+    }
+    if (queryTokens.length === 1 && hits === 1) return true;
+    if (queryTokens.length >= 2 && hits / queryTokens.length >= 0.5) return true;
+  }
+  return false;
+}
+
+/**
+ * Twardo usuwa z pamięci wszystkie fakty pasujące do zapytania (włącznie z `pinned` i `forever`,
+ * bo polecenie właściciela ma absolutny priorytet), a także pasujące `open_loops` i `user_lessons`.
+ */
+export function forgetMemoryByQuery(query: string): ForgetMemoryResult {
+  const raw = String(query || "").trim();
+  const cleaned = cleanForgetQuery(raw);
+  if (!cleaned) {
+    return { removedFacts: [], removedOpenLoops: 0, removedLessons: 0, totalRemoved: 0 };
+  }
+  const queryTopic = normalizeFactTopic(raw);
+  const cleanedTopic = normalizeFactTopic(cleaned);
+  const queryTokens = cleaned.split(" ").filter((t) => t.length >= 3 && !MEMORY_STOP_WORDS.has(t));
+
+  const removedFacts: MemoryFact[] = [];
+  let removedOpenLoops = 0;
+  let removedLessons = 0;
+
+  store.setData((d) => {
+    const keptFacts: MemoryFact[] = [];
+    const curFacts = d.memory || [];
+    for (let i = 0; i < curFacts.length; i++) {
+      const m = curFacts[i];
+      const fTopic = normalizeFactTopic(m.key);
+      const exactMatch = m.key === raw || (queryTopic.length > 0 && fTopic === queryTopic) || (cleanedTopic.length > 0 && fTopic === cleanedTopic);
+      const textMatch = matchesForgetText(`${m.key} ${m.value}`, cleaned, queryTokens);
+      if (exactMatch || textMatch) {
+        removedFacts.push(m);
+      } else {
+        keptFacts.push(m);
+      }
+    }
+    d.memory = keptFacts;
+
+    if (Array.isArray(d.open_loops) && d.open_loops.length) {
+      const before = d.open_loops.length;
+      d.open_loops = d.open_loops.filter(
+        (l) => !matchesForgetText(`${l.topic || ""} ${l.promise || ""}`, cleaned, queryTokens),
+      );
+      removedOpenLoops = before - d.open_loops.length;
+    }
+
+    if (Array.isArray(d.user_lessons) && d.user_lessons.length) {
+      const before = d.user_lessons.length;
+      d.user_lessons = d.user_lessons.filter(
+        (l) => !matchesForgetText(`${l.rule || ""} ${l.source || ""}`, cleaned, queryTokens),
+      );
+      removedLessons = before - d.user_lessons.length;
+    }
+  });
+
+  cachedFacts = null;
+  scopedCachedFacts.clear();
+  return {
+    removedFacts,
+    removedOpenLoops,
+    removedLessons,
+    totalRemoved: removedFacts.length + removedOpenLoops + removedLessons,
+  };
+}
+
+/** Zwolnij pomocniczy cache wektorów dziennika w RAM (wywoływane przez RAM Guard). */
+export function clearMemoryAuxCache(): void {
+  auxVecs.clear();
 }
 
 /** Edytuj wartość faktu (zmiana treści → przelicz wektor + odśwież valid_from). */
@@ -249,14 +485,16 @@ export function editFact(id: string, value: string): void {
       m.embModel = undefined;
     }
   });
+  cachedFacts = null;
+  scopedCachedFacts.clear();
   void ensureIndexed();
 }
 
 function pruneMemoryStore(d: { memory: MemoryFact[] }): void {
   if (d.memory.length <= MAX_STORED) return;
-  const keep = d.memory.filter((m) => m.pinned && !m.invalid_at);
+  const keep = d.memory.filter((m) => (m.forever || m.pinned) && !m.invalid_at);
   const rest = d.memory
-    .filter((m) => !(m.pinned && !m.invalid_at))
+    .filter((m) => !((m.forever || m.pinned) && !m.invalid_at))
     .sort((a, b) => {
       // Aktywne fakty zawsze przed historycznymi (unieważnionymi).
       const aActive = a.invalid_at ? 0 : 1;

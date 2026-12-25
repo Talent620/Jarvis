@@ -144,13 +144,24 @@ function createRollbackStaging(opts = {}) {
       return {
         ok: true,
         snapshotId: rec.id,
+        id: rec.id,
+        targetPath: rec.targetPath,
         restoredPath: rec.targetPath,
+        restoredAt: Date.now(),
         sizeBytes: buf.length,
         sha256: rec.sha256,
       };
     } catch (err) {
       return { ok: false, error: String(err && err.message ? err.message : err) };
     }
+  }
+
+  function restoreLatestSnapshot() {
+    if (index.length === 0) {
+      return { ok: false, error: "err:no-snapshots" };
+    }
+    const latest = index[index.length - 1];
+    return restoreSnapshot(latest.id);
   }
 
   function getRollbackStatus() {
@@ -183,6 +194,7 @@ function createRollbackStaging(opts = {}) {
     stagingDir,
     stageFileSnapshot,
     restoreSnapshot,
+    restoreLatestSnapshot,
     getRollbackStatus,
     purgeAllSnapshots,
   };

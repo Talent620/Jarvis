@@ -284,7 +284,51 @@ export interface JarvisDesktop {
   activeWindow?(): Promise<{ ok: boolean; title?: string; error?: string }>;
   rollbackStage?(payload: { targetPath: string; meta?: { actionId?: string } }): Promise<{ ok: boolean; snapshotId?: string; sizeBytes?: number; sha256?: string; totalBytes?: number; count?: number; error?: string }>;
   rollbackRestore?(snapshotId: string): Promise<{ ok: boolean; restoredPath?: string; sizeBytes?: number; sha256?: string; error?: string }>;
+  rollbackRestoreLatest?(): Promise<{ ok: boolean; snapshotId?: string; restoredPath?: string; sizeBytes?: number; sha256?: string; restoredAt?: number; error?: string }>;
   rollbackStatus?(): Promise<{ ok: boolean; stagingDir?: string; maxBytes?: number; totalBytes?: number; count?: number; items?: Array<{ id: string; targetPath: string; sizeBytes: number; sha256: string; createdAt: number; actionId: string }>; error?: string }>;
+  nervousStatus?(): Promise<{
+    ok: boolean;
+    running?: boolean;
+    updatedAt?: number;
+    lastReason?: string;
+    liveStoppedByUser?: boolean;
+    services?: {
+      liveVoice?: { ok: boolean; running: boolean; healthy?: boolean; url?: string; error?: string; restartsInWindow?: number };
+      ollama?: { ok: boolean; running: boolean; url?: string; modelCount?: number };
+      siteOs?: { ok: boolean; running: boolean; url?: string };
+      browserBridge?: { ok: boolean; running: boolean; connected?: boolean };
+    };
+    ram?: {
+      totalMb: number;
+      availableMb: number;
+      freeMb: number;
+      usedPct: number;
+      level: "ok" | "tight" | "critical";
+      source?: string;
+      lastTrimAt?: number;
+      lastTrimReason?: string | null;
+      trimmedEntries?: number;
+      clearedCache?: boolean;
+    };
+  }>;
+  nervousHeal?(payload?: { reason?: string; trimRam?: boolean }): Promise<{
+    ok: boolean;
+    running?: boolean;
+    services?: Record<string, unknown>;
+    ram?: { totalMb: number; availableMb: number; usedPct: number; level: "ok" | "tight" | "critical" };
+  }>;
+  onNervousStatus?(cb: (status: {
+    ok: boolean;
+    running?: boolean;
+    services?: {
+      liveVoice?: { ok: boolean; running: boolean };
+      ollama?: { ok: boolean; running: boolean; modelCount?: number };
+      siteOs?: { ok: boolean; running: boolean };
+      browserBridge?: { ok: boolean; running: boolean };
+    };
+    ram?: { totalMb: number; availableMb: number; usedPct: number; level: "ok" | "tight" | "critical" };
+  }) => void): () => void;
+  whisperHudSyncGrace?(payload: Array<{ id: string; tool: string; label: string; summary: string; remainingMs: number; totalMs: number }> | null): Promise<{ ok: boolean }>;
   click?(x: number, y: number, window: string): Promise<string>;
   type(text: string, window?: string): Promise<string>;
   hotkey(combo: string, window?: string): Promise<string>;

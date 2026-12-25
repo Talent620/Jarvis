@@ -27,6 +27,8 @@ try {
 
 const NOISE_ONLY_RE = /^(?:cześć|hej|siema|witaj|halo|ok|okej|dobra|jasne|super|fajnie|dzięki|dziękuję|rozumiem|tak|nie|mhm|aha|yhm|stop|stój|przerwij|cisza)[!?. ]*$/i;
 
+export const EXPLICIT_FOREVER_RE = /\bzapami[ęe]taj(?:\s+to)?\s+na\s+(?:zawsze|sta[łl]e)(?:\s*[:,]|\s+[żz]e|\s+i[żz])?\s+(.+)/i;
+export const EXPLICIT_FORGET_RE = /^(?:(?:hej|ok|ej)\s+)?(?:jarvis[, ]+)?(?:zapomnij|usu[ńn]\s+z\s+pami[ęe]ci|wykasuj\s+z\s+pami[ęe]ci)(?:\s+wszystko\s+o|\s+o\s+tym\s+[żz]e|\s+o|\s+[żz]e|\s*[:,])?\s+(.+)/i;
 const EXPLICIT_REMEMBER_RE = /\b(?:zapamiętaj(?:\s+proszę)?|zapisz\s+(?:w\s+pamięci|ustaleni|to)|zanotuj(?:\s+sobie)?)(?:\s*[:,]|\s+że|\s+iż)?\s+(.+)/i;
 const PREFERENCE_RE = /\b(?:wolę|preferuję|zawsze\s+(?:używaj|odpowiadaj|rób)|nigdy\s+nie|mój\s+ulubiony|moja\s+ulubiona)\b/i;
 const DECISION_RE = /\b(?:ustaliliśmy|ustalamy|decyzja|postanowiliśmy|wybieramy|przechodzimy\s+na|termin|deadline)\b/i;
@@ -604,6 +606,46 @@ function createJsonFallbackMemoryStore({ resolvedPath, chroma }) {
     return false;
   }
 
+  function rememberForever(text, sourceSession = "owner_forever") {
+    const clean = String(text || "").trim();
+    if (clean.length < 2) return null;
+    const key = normalizePl(clean).split(" ").filter((w) => w.length >= 2).slice(0, 5).join("_").slice(0, 48) || "fakt_trwaly";
+    return addMemory({
+      category: "forever",
+      key,
+      content: clean.slice(0, 400),
+      importance: 1.0,
+      source: "owner_forever",
+      confidence: 1.0,
+      sourceSession,
+    });
+  }
+
+  function forgetByQuery(query) {
+    const cleanQ = normalizePl(query).replace(/^(?:wszystko o|o tym ze|o|ze)\s+/g, "").trim();
+    if (!cleanQ) return { removed: 0, ids: [] };
+    const tokens = cleanQ.split(" ").filter((w) => w.length >= 3);
+    const removedIds = [];
+    const kept = [];
+    for (const m of state.memories) {
+      const hay = normalizePl(`${m.key || ""} ${m.content || ""}`);
+      let hit = hay.includes(cleanQ);
+      if (!hit && tokens.length >= 2) {
+        let count = 0;
+        for (const t of tokens) if (hay.includes(t)) count += 1;
+        if (count / tokens.length >= 0.6) hit = true;
+      }
+      if (hit) removedIds.push(m.id);
+      else kept.push(m);
+    }
+    if (removedIds.length > 0) {
+      state.memories = kept;
+      persist();
+      for (const id of removedIds) void chroma.remove(id);
+    }
+    return { removed: removedIds.length, ids: removedIds };
+  }
+
   async function retrieveContext(query, topK = 5) {
     const cleanQ = String(query || "").trim();
     if (!cleanQ) return [];
@@ -671,6 +713,8 @@ function createJsonFallbackMemoryStore({ resolvedPath, chroma }) {
     listMemories,
     updateMemory,
     deleteMemory,
+    rememberForever,
+    forgetByQuery,
     retrieveContext,
     extractAndPersist(sessionId, userText, assistantText = "") {
       const facts = extractSelectiveFacts(userText, assistantText);
@@ -1095,6 +1139,54 @@ export function createLiveMemoryStore({ dbPath, chromaUrl, forceJsonFallback = f
     return deleted;
   }
 
+  function rememberForever(text, sourceSession = "owner_forever") {
+    const clean = String(text || "").trim();
+    if (clean.length < 2) return null;
+    const key = normalizePl(clean).split(" ").filter((w) => w.length >= 2).slice(0, 5).join("_").slice(0, 48) || "fakt_trwaly";
+    return addMemory({
+      category: "forever",
+      key,
+      content: clean.slice(0, 400),
+      importance: 1.0,
+      source: "owner_forever",
+      confidence: 1.0,
+      sourceSession,
+    });
+  }
+
+  function forgetByQuery(query) {
+    const cleanQ = normalizePl(query).replace(/^(?:wszystko o|o tym ze|o|ze)\s+/g, "").trim();
+    if (!cleanQ) return { removed: 0, ids: [] };
+    const tokens = cleanQ.split(" ").filter((w) => w.length >= 3);
+    const rows = db.prepare("SELECT id, key, content FROM memories").all();
+    const removedIds = [];
+    for (const r of rows) {
+      const hay = normalizePl(`${r.key || ""} ${r.content || ""}`);
+      let hit = hay.includes(cleanQ);
+      if (!hit && tokens.length >= 2) {
+        let count = 0;
+        for (const t of tokens) if (hay.includes(t)) count += 1;
+        if (count / tokens.length >= 0.6) hit = true;
+      }
+      if (hit) removedIds.push(r.id);
+    }
+    if (removedIds.length > 0) {
+      withImmediateTx(() => {
+        const delMem = db.prepare("DELETE FROM memories WHERE id = ?");
+        const delFts = db.prepare("DELETE FROM memories_fts WHERE id = ?");
+        for (const id of removedIds) {
+          delMem.run(id);
+          delFts.run(id);
+        }
+      });
+      for (const id of removedIds) {
+        embeddingCache.delete(id);
+        void chroma.remove(id);
+      }
+    }
+    return { removed: removedIds.length, ids: removedIds };
+  }
+
   async function retrieveContext(query, topK = 5) {
     const cleanQ = String(query || "").trim();
     if (!cleanQ) return [];
@@ -1199,6 +1291,8 @@ export function createLiveMemoryStore({ dbPath, chromaUrl, forceJsonFallback = f
     listMemories,
     updateMemory,
     deleteMemory,
+    rememberForever,
+    forgetByQuery,
     retrieveContext,
     extractAndPersist(sessionId, userText, assistantText = "") {
       const facts = extractSelectiveFacts(userText, assistantText);

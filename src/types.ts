@@ -122,6 +122,8 @@ export interface MemoryFact {
   key: string;
   value: string;
   pinned?: boolean;
+  /** Pamięć na zawsze: nigdy nie wygasa, najwyższy priorytet w Core Memory, chroniona przed nadpisaniem. */
+  forever?: boolean;
   /** Jeśli ustawione — fakt należy do projektu (inaczej globalny). */
   projectId?: string;
   /** Wektor semantyczny do wyszukiwania trafnych faktów. */
@@ -714,6 +716,8 @@ export interface Settings {
   requireConsentAlways: boolean;
   /** Profil autonomii: STANDARD (pyta przed akcją), OPERATOR (płynna nawigacja), FULL (pełna autonomia A→Z dla SMS/telefonu/poczty) lub UNRESTRICTED (pełne uprawnienia właściciela — wszystko bez klikania Akceptuj, oprócz haseł). */
   autonomyProfile?: "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
+  /** Okno Łaski (sekundy) dla nieodwracalnych akcji zewnętrznych w trybie UNRESTRICTED (domyślnie 10 s; 0 = natychmiast). */
+  graceWindowSec?: number;
   /** Warstwa Ghost AR na pulpicie (SYMBIONT): nieinwazyjny celownik i podgląd intencji nad oknami (X11/Windows; można całkowicie wyłączyć). */
   ghostArEnabled?: boolean;
   /** Tryb Szefa — PEŁNY DOSTĘP: agent głosowy może użyć WSZYSTKICH narzędzi/akcji bez ekranów

@@ -72,7 +72,9 @@ import { isBossSummon } from "./lib/boss";
 import { completionReport } from "./lib/completion";
 import { useWatchdog } from "./hooks/useWatchdog";
 import { valueToday, prettyMinutes } from "./lib/valueLog";
-import { rememberFact } from "./lib/memory";
+import { clearMemoryAuxCache, forgetMemoryByQuery, listForeverMemories, rememberFact, rememberForever } from "./lib/memory";
+import { cancelGraceWindow, getActiveGraceWindows } from "./lib/graceWindow";
+import GraceWindowBar from "./components/GraceWindowBar";
 import { runSystemDoctor } from "./lib/systemDoctor";
 import { runAlwaysReadyBoot } from "./lib/bootCoordinator";
 import { computeAutopilotBadge, subscribeAutopilotBadge } from "./lib/autopilotStatus";
@@ -1476,6 +1478,10 @@ export default function App() {
     buzz(14); // subtelna haptyka przy wysłaniu
 
     if (isStopCommand(text)) {
+      if (getActiveGraceWindows().length > 0) {
+        cancelGraceWindow();
+        toast("🛑 Zatrzymano akcję w Oknie Łaski.");
+      }
       stopGeneration();
       return;
     }
@@ -1694,6 +1700,15 @@ export default function App() {
             setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: rep.morningBreakthroughReport } : x)));
           }).catch(() => {});
           out = "🌙 Uruchamiam Cykl Snu Hipokampu — układam wątki dnia i szykuję Poranny Raport Przełomów…";
+        } else if (uiAct.type === "memory_forever_list") {
+          const pinnedList = listForeverMemories();
+          const totalCount = (store.data.memory || []).filter((f) => !f.invalid_at).length;
+          if (!pinnedList.length) {
+            out = `🧠 **Pamięć trwała (NA ZAWSZE):** pusta (wszystkich aktywnych faktów: ${totalCount}).\n\nPowiedz np. *„zapamiętaj na zawsze, że mój pies to Burek”* albo *„zapomnij …”*, aby usunąć.`;
+          } else {
+            const lines = pinnedList.map((f) => `- ${f.forever ? "🔒 **NA ZAWSZE**" : "📌"} **${f.key}**: ${f.value}`);
+            out = `🧠 **Pamięć trwała (${pinnedList.length} z ${totalCount} aktywnych faktów):**\n${lines.join("\n")}\n\nPowiedz *„zapomnij <temat>”*, aby trwale usunąć.`;
+          }
         } else if (uiAct.type === "memory_sync") {
           if (uiAct.action === "push") {
             out = "☁ Synchronizuję pamięć JARVIS-a z Dyskiem Google (`JARVIS_Autonomous_Memory_Vault`)…";
@@ -2956,6 +2971,53 @@ export default function App() {
         openLiveRef.current("full", "live");
         return;
       }
+      if (act === "remember_forever") {
+        const txt = pr || clip;
+        if (!txt) {
+          toast("Wpisz treść do zapamiętania na zawsze w Pływającym Szeptcie.");
+          return;
+        }
+        const saved = rememberForever("", txt);
+        toast(`🔒 Zapamiętane na zawsze: ${saved.key}`);
+        return;
+      }
+      if (act === "forget_memory") {
+        const q = pr || clip;
+        if (!q) {
+          toast("Wpisz temat do zapomnienia.");
+          return;
+        }
+        const res = forgetMemoryByQuery(q);
+        toast(res.totalRemoved > 0 ? `🧹 Usunięto z pamięci: ${res.totalRemoved}` : `Nie znaleziono wpisów dla „${q}”.`);
+        return;
+      }
+      if (act === "undo_last") {
+        void runTool("sovereign_undo_last", { action: "undo" })
+          .then((msg) => toast(msg.slice(0, 120)))
+          .catch(() => toast("Brak akcji do cofnięcia."));
+        return;
+      }
+      if (act === "grace_cancel") {
+        const n = cancelGraceWindow();
+        toast(n > 0 ? "🛑 Zatrzymano akcję w Oknie Łaski." : "Brak aktywnych akcji w Oknie Łaski.");
+        return;
+      }
+      if (act === "nervous_heal") {
+        void desktop()?.nervousHeal?.({ reason: "hud", trimRam: true })
+          .then((st) => {
+            const avail = st?.ram?.availableMb ?? "?";
+            toast(`↻ Połączenia odświeżone · RAM wolny: ${avail} MB`);
+          })
+          .catch(() => toast("Nie udało się odświeżyć połączeń."));
+        return;
+      }
+      if (act === "sleep_cycle") {
+        void import("./lib/sleepCompute")
+          .then(({ runHypocampusSleepCycle }) => runHypocampusSleepCycle())
+          .then((rep) => toast(`🌙 Sen zakończony · odruchy: ${rep.compiledReflexesCount ?? 0}`))
+          .catch(() => toast("Nie udało się uruchomić cyklu snu."));
+        return;
+      }
       if (act === "boardroom") {
         const topic = pr || clip.slice(0, 220) || "Nowy kurs AI i automatyzacji po 299 zł";
         toast(`🏛 Rada Nadzorcza z Pływającego Szeptu: ${topic.slice(0, 60)}`);
@@ -2984,9 +3046,15 @@ export default function App() {
       toast(`📥 Nowy plik (${ev.label || "plik"}): ${ev.name}${idxBadge}`);
     });
     const offOmniAbort = (window as any).jarvisDesktop?.onOmniAbort?.(() => {
+      cancelGraceWindow();
       void import("./lib/omniPilot").then(({ abortOmniPilot }) => abortOmniPilot()).catch(() => {});
       stopSpeaking();
-      toast("⏹ OMNI-PILOT zatrzymany awaryjnie (Ctrl+Alt+X)");
+      toast("⏹ OMNI-PILOT i Okno Łaski zatrzymane awaryjnie (Ctrl+Alt+X)");
+    });
+    const offNervous = desktop()?.onNervousStatus?.((st) => {
+      if (st?.ram?.level === "tight" || st?.ram?.level === "critical") {
+        clearMemoryAuxCache();
+      }
     });
     if (isDesktop()) {
       void import("./lib/omniSentinel").then(({ subscribeSentinelAlerts }) => {
@@ -3017,6 +3085,7 @@ export default function App() {
       offWhisper?.();
       offDownloadsGuardian?.();
       offOmniAbort?.();
+      offNervous?.();
       offSentinel?.();
     };
   }, []);
@@ -5792,6 +5861,7 @@ export default function App() {
           <OmniPilotHud />
         </Suspense>
       )}
+      <GraceWindowBar />
       {pendingConsent && (
         <ScreenBoundary name="Autoryzacja" onBack={() => { pendingConsent.resolve({ allow: false, remember: false }); setPendingConsent(null); }}>
           <PermissionDialog

@@ -15,6 +15,7 @@ export type LocalUiCommandAction =
   | { type: "engineer_eye" }
   | { type: "live_autonomous" }
   | { type: "memory_sync"; action: "push" | "status" }
+  | { type: "memory_forever_list" }
   | { type: "free_api_hub" }
   | { type: "sleep_cycle" }
   | { type: "power_toolkit_list" }
@@ -49,6 +50,9 @@ export type LocalToolCommand =
   | { name: "assisted_login"; input: { action: "start" | "confirm"; serviceOrUrl: string } }
   | { name: "self_add_capability"; input: { action: "create"; name: string; description: string } }
   | { name: "sovereign_undo_last"; input: { action: "undo" | "status" } }
+  | { name: "compiled_reflex_manager"; input: { action: "list" | "compile_now" | "run" | "delete"; query?: string } }
+  | { name: "remember_fact"; input: { key: string; value: string; forever?: boolean } }
+  | { name: "forget_fact"; input: { key: string; query?: string } }
   | { name: "forge_mission_control"; input: { action: "enqueue_auto" | "route_explain" | "catalog" | "status" | "open_window" | "apply_job"; goal?: string; preferZeroCost?: boolean } }
   | { name: "hardware_health"; input: Record<string, never> }
   | { name: "desktop_windows_list"; input: Record<string, never> }
@@ -105,8 +109,27 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
     return null;
   }
 
-  if (/^(?:cofnij ostatnia akcje|cofnij ostatnia operacje|cofnij ostatnie dzialanie|undo last action|undo last operation)$/.test(f)) {
+  if (/^(?:cofnij(?:\s+to|\s+plik)?|cofnij\s+ostatnia\s+(?:zmiane|akcje|operacje)|cofnij\s+ostatnie\s+dzialanie|undo(?:\s+last\s+(?:action|operation))?)$/.test(f)) {
     return { name: "sovereign_undo_last", input: { action: "undo" } };
+  }
+  if (/^(?:pokaz\s+odruchy|lista\s+odruchow|skompilowane\s+(?:odruchy|skille))$/.test(f)) {
+    return { name: "compiled_reflex_manager", input: { action: "list" } };
+  }
+  if (/^(?:co\s+pamietasz\s+na\s+zawsze|pokaz\s+pamiec\s+trwala|co\s+o\s+mnie\s+pamietasz|lista\s+pamieci)$/.test(f)) {
+    return { name: "ui_command", input: { type: "memory_forever_list" } };
+  }
+  const remForeverMatch = /^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:zapami[ęe]taj(?:\s+to)?\s+na\s+(?:zawsze|sta[łl]e)|remember\s+forever)(?:\s*[:,]|\s+[żz]e|\s+i[żz])?\s+([^]+?)\s*$/i.exec(raw);
+  if (remForeverMatch && remForeverMatch[1].trim().length >= 2) {
+    return { name: "remember_fact", input: { key: "", value: remForeverMatch[1].trim().slice(0, 400), forever: true } };
+  }
+  const remMatch = /^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:zapami[ęe]taj(?:\s+prosz[ęe])?|remember)(?:\s*[:,]|\s+[żz]e|\s+i[żz])\s+([^]+?)\s*$/i.exec(raw);
+  if (remMatch && remMatch[1].trim().length >= 2) {
+    return { name: "remember_fact", input: { key: "", value: remMatch[1].trim().slice(0, 400), forever: false } };
+  }
+  const forgetMatch = /^\s*(?:(?:hej|ok|ej)\s+)?(?:jarvis[,:\s]+)?(?:zapomnij|usu[ńn]\s+z\s+pami[ęe]ci|wykasuj\s+z\s+pami[ęe]ci|forget)(?:\s+wszystko\s+o|\s+o\s+tym\s+[żz]e|\s+o|\s+[żz]e|\s*[:,])?\s+([^]+?)\s*$/i.exec(raw);
+  if (forgetMatch && forgetMatch[1].trim().length >= 2) {
+    const targetQ = forgetMatch[1].trim().slice(0, 200);
+    return { name: "forget_fact", input: { key: targetQ, query: targetQ } };
   }
   if (/^(?:status dziennika akcji|dziennik akcji status|action ledger status)$/.test(f)) {
     return { name: "sovereign_undo_last", input: { action: "status" } };

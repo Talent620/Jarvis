@@ -2,6 +2,7 @@ import { store, uid } from "./store";
 import { assessPhoneRisk } from "./phoneAgent";
 import { recordGuardianEvent } from "./guardianHistory";
 import { sanitizeFailReason } from "./aiHelpers";
+import { awaitGraceWindow, isGraceWindowTool } from "./graceWindow";
 import type { AuditEntry } from "../types";
 
 export type AutonomyProfile = "STANDARD" | "OPERATOR" | "FULL" | "UNRESTRICTED";
@@ -670,6 +671,7 @@ const RISK: Record<string, Risk> = {
   impuls_bi_report: "read",
   self_add_capability: "write",
   sovereign_undo_last: "write",
+  compiled_reflex_manager: "write",
   forge_mission_control: "write",
   assisted_login: "outbound",
   owner_autonomy_control: "outbound",
@@ -981,6 +983,27 @@ export async function requestConsent(tool: string, input: unknown): Promise<bool
   // 3) Tryb OPERATOR / FULL / UNRESTRICTED: automatyczna zgoda z czytelnym śladem w audycie (wyłączona dla skażonej tury).
   if (!escalatesSettings && !tainted && isAutoAllowedByAutonomy(tool, input)) {
     const profile = getAutonomyProfile();
+    if (profile === "UNRESTRICTED" && isGraceWindowTool(tool)) {
+      const graceSec = typeof store.settings.graceWindowSec === "number" && isFinite(store.settings.graceWindowSec)
+        ? store.settings.graceWindowSec
+        : 10;
+      const gw = await awaitGraceWindow({
+        tool,
+        input,
+        durationMs: graceSec * 1000,
+      });
+      if (!gw.allowed) {
+        audit({ tool, input, output: "cancelled:grace-window", status: "denied" });
+        return false;
+      }
+      audit({
+        tool,
+        input,
+        output: gw.reason === "bypass" ? "auto:unrestricted-owner" : "auto:unrestricted-grace-window",
+        status: "ok",
+      });
+      return true;
+    }
     const reason =
       profile === "UNRESTRICTED"
         ? "auto:unrestricted-owner"

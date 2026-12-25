@@ -273,7 +273,16 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   downloadsGuardianToggle: (enabled) => ipcRenderer.invoke("jarvis:downloads-guardian-toggle", Boolean(enabled)),
   rollbackStage: (payload) => ipcRenderer.invoke("jarvis:rollback-stage", payload || {}),
   rollbackRestore: (snapshotId) => ipcRenderer.invoke("jarvis:rollback-restore", String(snapshotId || "")),
+  rollbackRestoreLatest: () => ipcRenderer.invoke("jarvis:rollback-restore-latest"),
   rollbackStatus: () => ipcRenderer.invoke("jarvis:rollback-status"),
+  nervousStatus: () => ipcRenderer.invoke("jarvis:nervous-status"),
+  nervousHeal: (payload) => ipcRenderer.invoke("jarvis:nervous-heal", payload || {}),
+  onNervousStatus: (cb) => {
+    const h = (_e, status) => cb(status || {});
+    ipcRenderer.on("jarvis:nervous-status", h);
+    return () => ipcRenderer.removeListener("jarvis:nervous-status", h);
+  },
+  whisperHudSyncGrace: (payload) => ipcRenderer.invoke("jarvis:whisper-hud-sync-grace", payload || null),
   onDownloadsGuardianEvent: (cb) => {
     const h = (_e, entry) => cb(entry || {});
     ipcRenderer.on("jarvis:downloads-guardian-event", h);

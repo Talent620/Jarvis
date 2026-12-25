@@ -41,7 +41,7 @@ import {
 import { sanitizeUntrustedScreenContent, type UntrustedScreenSource } from "./computerUseShield";
 import { logError } from "./errorLog";
 import { formatAgentErrorRecovery } from "./errorDoctor";
-import { rememberFact } from "./memory";
+import { deriveMemoryKey, forgetMemoryByQuery, rememberFact, rememberForever } from "./memory";
 import { runAutomation } from "./n8n";
 import { getCrypto, getRate } from "./markets";
 import { buildGrowthContext } from "./growthContext";
@@ -546,32 +546,68 @@ const tools: Tool[] = [
   {
     def: {
       name: "forget_fact",
-      description: "Usuń zapamiętany fakt o użytkowniku po jego kluczu (np. gdy się zdezaktualizował).",
-      input_schema: obj({ key: str("Klucz faktu do usunięcia") }, ["key"]),
+      description: "Usuń zapamiętany fakt o użytkowniku po jego kluczu lub frazie naturalnej (również z pamięci na zawsze i Live Voice).",
+      input_schema: obj({
+        key: str("Klucz faktu lub temat do usunięcia"),
+        query: str("Opcjonalna fraza naturalna do wyszukania i zapomnienia (np. 'mój stary adres', 'pies Burek')"),
+      }),
     },
-    run: ({ key }) => {
-      let removed = false;
-      store.setData((d) => {
-        const before = d.memory.length;
-        d.memory = d.memory.filter((m) => m.key !== key);
-        removed = d.memory.length < before;
-      });
-      return removed ? `Usunąłem z pamięci: ${key}.` : `Nie znalazłem w pamięci klucza „${key}".`;
+    run: ({ key, query }) => {
+      const q = String(query || key || "").trim();
+      if (!q) return "Nie podałeś, co mam zapomnieć.";
+      const res = forgetMemoryByQuery(q);
+      // Best-effort sync z lokalnym Live Voice (jeśli działa na 127.0.0.1:3230).
+      try {
+        const liveUrl = String(store.settings.liveVoiceUrl || "http://127.0.0.1:3230").replace(/\/+$/, "");
+        const tok = String(store.settings.liveVoiceToken || "").trim();
+        if (tok && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(liveUrl)) {
+          void fetchTimeout(`${liveUrl}/api/memory/forget`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-jarvis-token": tok,
+            },
+            body: JSON.stringify({ query: q }),
+          }, 1500).catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
+      if (res.totalRemoved > 0) {
+        const preview = res.removedFacts
+          .slice(0, 5)
+          .map((f) => f.key)
+          .join(", ");
+        const extra = res.removedOpenLoops + res.removedLessons;
+        return `🧹 Usunąłem z pamięci (${res.totalRemoved}): ${preview || "powiązane wpisy"}${extra > 0 ? ` (+${extra} otwartych wątków/lekcji)` : ""}.`;
+      }
+      return `Nie znalazłem w pamięci wpisu pasującego do „${q}".`;
     },
   },
   {
     def: {
       name: "remember_fact",
       description:
-        "Zapamiętaj trwałą informację o użytkowniku lub jego preferencjach (np. ulubiona kawiarnia, adres, imię partnera). Używaj proaktywnie.",
-      input_schema: obj({ key: str("Krótki klucz, np. 'ulubiona_kawa'"), value: str("Wartość do zapamiętania") }, [
-        "key",
+        "Zapamiętaj trwałą informację o użytkowniku lub jego preferencjach (np. ulubiona kawiarnia, adres, imię partnera). Ustaw forever=true dla pamięci na zawsze.",
+      input_schema: obj({
+        key: str("Krótki klucz, np. 'ulubiona_kawa' (opcjonalny — gdy puste, zostanie utworzony automatycznie)"),
+        value: str("Wartość lub pełna treść do zapamiętania"),
+        forever: { type: "boolean", description: "true = zapamiętaj na zawsze (najwyższy priorytet, nigdy nie wygasa)" },
+      }, [
         "value",
       ]),
     },
-    run: ({ key, value }) => {
-      rememberFact(key, value, store.settings.activeProjectId || undefined);
-      return `Zapamiętane: ${key} = ${value}.`;
+    run: ({ key, value, forever }) => {
+      const val = String(value || "").trim();
+      if (!val) return "Brak treści do zapamiętania.";
+      const k = String(key || "").trim() || deriveMemoryKey(val);
+      const pid = store.settings.activeProjectId || undefined;
+      if (forever === true) {
+        const saved = rememberForever(k, val, { projectId: pid });
+        return `🔒 Zapamiętane na zawsze: ${saved.key} = ${saved.value}.`;
+      }
+      rememberFact(k, val, pid);
+      return `Zapamiętane: ${k} = ${val}.`;
     },
   },
   {
@@ -5222,7 +5258,55 @@ const tools: Tool[] = [
       }
       const res = await invokeAction("system.undoLastAction", {}, { origin: "voice" });
       const data = (res.result || {}) as { ok?: boolean; message?: string };
-      return data.message || res.message || (res.ok ? "Cofnięto ostatnią akcję." : "Brak akcji do cofnięcia.");
+      if (data.ok) {
+        return data.message || res.message || "Cofnięto ostatnią akcję.";
+      }
+      // Fallback Time-Travel Autonomy: przywróć najnowszą migawkę pliku z RAM rollback staging.
+      try {
+        const rb = await desktop()?.rollbackRestoreLatest?.();
+        if (rb && rb.ok && (rb.restoredPath || rb.snapshotId)) {
+          return `⏪ Cofnięto ostatnią zmianę pliku: ${rb.restoredPath || "plik"} (migawka ${rb.snapshotId || "?"}).`;
+        }
+      } catch {
+        /* ignore */
+      }
+      return data.message || res.message || "Brak akcji do cofnięcia.";
+    },
+  },
+  {
+    def: {
+      name: "compiled_reflex_manager",
+      description:
+        "Kompilator Odruchów (Skill Compiler): zarządza automatycznie skompilowanymi procedurami (0 tokenów planowania). Akcje: list | compile_now | run | delete.",
+      input_schema: obj({
+        action: { type: "string", description: "list | compile_now | run | delete" },
+        query: { type: "string", description: "ID lub nazwa odruchu (dla run/delete)" },
+      }),
+    },
+    run: async ({ action, query }) => {
+      const {
+        compileEligibleProcedures,
+        deleteCompiledReflex,
+        formatCompiledReflexPlan,
+        listCompiledReflexes,
+      } = await import("./skillCompiler");
+      const act = String(action || "list").toLowerCase();
+      if (act === "compile_now") {
+        const rep = compileEligibleProcedures(2);
+        return `⚡ Kompilator Odruchów: skompilowano ${rep.newlyCompiled} nowych (łącznie aktywnych: ${rep.total}).`;
+      }
+      if (act === "run" && query) {
+        return formatCompiledReflexPlan(String(query));
+      }
+      if (act === "delete" && query) {
+        const ok = deleteCompiledReflex(String(query));
+        return ok ? `🗑 Usunięto odruch pasujący do „${query}”.` : `Nie znaleziono odruchu „${query}”.`;
+      }
+      const list = listCompiledReflexes();
+      if (!list.length) {
+        return "Brak skompilowanych odruchów. Powtórz zweryfikowane zadanie 2 razy, aby JARVIS skompilował je w odruch 0 tokenów.";
+      }
+      return `⚡ Skompilowane odruchy (${list.length}):\n${list.map((r, i) => `${i + 1}. ${r.name} (${r.steps.length} kroków, użyć: ${r.uses}, uruchomień: ${r.runsCount})`).join("\n")}`;
     },
   },
   {

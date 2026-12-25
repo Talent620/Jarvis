@@ -69,16 +69,19 @@ export function invalidateConflictingFacts(
   facts: MemoryFact[],
   incoming: { id: string; key: string; value: string; projectId?: string },
   now = Date.now(),
+  opts?: { allowOverwriteForever?: boolean },
 ): number {
   const topic = normalizeFactTopic(incoming.key);
   if (!topic) return 0;
   const scope = incoming.projectId || "";
   const valNorm = (incoming.value || "").trim().toLowerCase();
+  const allowForever = Boolean(opts && opts.allowOverwriteForever);
   let count = 0;
   for (const f of facts) {
     if (f.id === incoming.id) continue;
     if ((f.projectId || "") !== scope) continue;
     if (!isFactValidAt(f, now)) continue;
+    if (f.forever && !allowForever) continue;
     if (normalizeFactTopic(f.key) !== topic) continue;
     if ((f.value || "").trim().toLowerCase() !== valNorm) {
       f.invalid_at = now;
@@ -113,6 +116,7 @@ export function buildCoreMemoryBlock(
 
   const ranked = [...active].sort(
     (a, b) =>
+      Number(Boolean(b.forever)) - Number(Boolean(a.forever)) ||
       Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
       (b.useCount || 0) - (a.useCount || 0) ||
       (b.valid_from ?? b.createdAt ?? 0) - (a.valid_from ?? a.createdAt ?? 0),
@@ -131,7 +135,8 @@ export function buildCoreMemoryBlock(
     const cleanKey = String(fact.key || "").replace(/\s+/g, " ").trim();
     const cleanVal = String(fact.value || "").replace(/\s+/g, " ").trim();
     if (!cleanKey || !cleanVal) continue;
-    const line = `- ${cleanKey}: ${cleanVal}`;
+    const prefix = fact.forever ? "- [NA ZAWSZE] " : "- ";
+    const line = `${prefix}${cleanKey}: ${cleanVal}`;
     if (used + 1 + line.length > maxChars) continue;
     lines.push(line);
     included.push(fact);
