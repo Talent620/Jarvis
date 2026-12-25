@@ -1038,6 +1038,23 @@
   color: #334155;
 }
 
+@media (max-width: 720px) {
+  .beacon-strip {
+    position: static;
+  }
+  .smw-repo-pill {
+    max-width: 100%;
+    flex-wrap: wrap;
+    overflow: hidden;
+  }
+  .smw-repo-pill code {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 640px) {
   .fsc-steps-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));

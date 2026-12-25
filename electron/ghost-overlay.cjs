@@ -153,6 +153,36 @@ function computeOverlayGeometry(target = {}, displays = []) {
 }
 
 /**
+ * Pure: sformatuj lekki status Forge Beacon do wyświetlenia w nakładce GhostOverlay.
+ * Zawsze redaguje prywatne ścieżki użytkownika (/home/...).
+ */
+function formatForgeBeaconOverlayBadge(beacon) {
+  if (!beacon || typeof beacon !== "object") return null;
+  const st = String(beacon.state || "paused");
+  const pct = Number.isFinite(Number(beacon.progress?.queuePct))
+    ? Math.max(0, Math.min(100, Math.round(Number(beacon.progress.queuePct))))
+    : 0;
+  const clean = (v) => String(v || "")
+    .replace(/\/home\/[^\s"'`]+/g, "<katalog>")
+    .replace(/[A-Za-z]:\\[^\s"'`]+/g, "<katalog>")
+    .trim();
+  const headlinePl = clean(beacon.headlinePl || "FORGE").slice(0, 64);
+  let shortTextPl = `${headlinePl} · ${pct}%`;
+  if (st === "no_signal") shortTextPl = "BRAK SYGNAŁU — sprawdzam";
+  else if (st === "stopped_safe") shortTextPl = `BEZPIECZNIK (${Number(beacon.consecutiveFailures || 3)}/3)`;
+  else if (st === "waiting_quota") shortTextPl = "CZEKA NA LIMIT";
+  else if (st === "done") shortTextPl = `GOTOWE · ${pct}%`;
+  else if (st === "paused") shortTextPl = `WSTRZYMANA · ${pct}%`;
+  return {
+    state: st,
+    headlinePl,
+    shortTextPl,
+    visible: true,
+    updatedAt: Date.now(),
+  };
+}
+
+/**
  * Utwórz menedżer okna GhostOverlay (w pełni wstrzykiwalne zależności Electrona do testów jednostkowych).
  */
 function createGhostOverlayManager(deps = {}) {
@@ -171,6 +201,7 @@ function createGhostOverlayManager(deps = {}) {
   let pendingPayload = null;
   let hideTimer = null;
   let lastState = null;
+  let forgeBeaconBadge = null;
 
   function clearHideTimer() {
     if (hideTimer) {
@@ -187,7 +218,17 @@ function createGhostOverlayManager(deps = {}) {
       windowCreated: Boolean(win && !win.isDestroyed()),
       ...cap,
       lastState,
+      forgeBeacon: forgeBeaconBadge,
     };
+  }
+
+  function setForgeBeaconStatus(beacon, activeSurfaceInfo = null) {
+    if (activeSurfaceInfo && isConfidentialSurface(activeSurfaceInfo)) {
+      hideImmediate("confidential-surface-beacon");
+      return { ok: true, suppressedConfidential: true, forgeBeacon: null };
+    }
+    forgeBeaconBadge = formatForgeBeaconOverlayBadge(beacon);
+    return { ok: true, suppressedConfidential: false, forgeBeacon: forgeBeaconBadge };
   }
 
   function ensureWindow() {
@@ -391,6 +432,7 @@ function createGhostOverlayManager(deps = {}) {
   return {
     status,
     setEnabled,
+    setForgeBeaconStatus,
     showTarget,
     hideImmediate,
     destroy,
@@ -402,4 +444,5 @@ module.exports = {
   resolveGhostBackend,
   computeOverlayGeometry,
   isConfidentialSurface,
+  formatForgeBeaconOverlayBadge,
 };

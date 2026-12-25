@@ -41,7 +41,24 @@ if (res.status !== 0) {
     decision: "continue",
     reason: "Hook Stop (.agents/hooks.json): skaner secret-scan wykrył potencjalny sekret — usuń go przed zakończeniem.",
   }));
-} else {
-  process.stdout.write(JSON.stringify({ decision: "stop" }));
+  process.exit(0);
 }
+
+const memScript = path.join(repoRoot, "scripts", "agent-event.mjs");
+if (fs.existsSync(memScript)) {
+  const memRes = spawnSync(process.execPath, [memScript, "validate"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  if (memRes.status !== 0) {
+    process.stdout.write(JSON.stringify({
+      decision: "continue",
+      reason: "Hook Stop (.agents/hooks.json): walidacja zdarzeń project-memory (agent-event.mjs validate) nie przeszła.",
+    }));
+    process.exit(0);
+  }
+}
+
+process.stdout.write(JSON.stringify({ decision: "stop" }));
 process.exit(0);

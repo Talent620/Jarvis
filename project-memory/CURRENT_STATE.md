@@ -1,35 +1,35 @@
-<!-- GENERATED: scripts/sync-project-state.mjs · sha256:02e8ddc018e096b95384d8ff4ca5ec03865e34309f89d4c608ebbbdabc90259a · DO NOT EDIT -->
+<!-- GENERATED: scripts/sync-project-state.mjs · sha256:3e2bf7a5563312a85bc535d7ae63bb5baf0e35ed59ab78af0c10b458909ba96f · DO NOT EDIT -->
 # JARVIS — CURRENT STATE (generowany)
 
-> Wygenerowano 2026-12-25T02:11:11.760Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
+> Wygenerowano 2026-12-25T02:37:27.165Z przez `scripts/sync-project-state.mjs`. **Nie edytuj ręcznie** — `npm run memory:sync`.
 > Statusy: PASS tylko z rzeczywistego uruchomienia dla bieżącego commita i drzewa; brak danych = UNKNOWN.
 
 ## Repozytorium
-- Commit `c0b9525` na `feat/forge-247-guardian` · zmiany w drzewie (poza project-memory): TAK
+- Commit `3081c78` na `feat/forge-beacon` · zmiany w drzewie (poza project-memory): TAK
 - Zdalne: origin → github.com (https), pendrive → local-path (file), private-cloud → github.com (https) · upstream: NONE
 - Projekt: jarvis-ai-assistant@6.3.3 · manifest JARVIS 6.3.3 (30 modułów, 268 narzędzi)
 
 ## Weryfikacja (rzeczywiste uruchomienia)
 | Check | Status | Commit | Kod | Kiedy | Szczegóły |
 |---|---|---|---|---|---|
-| secret-scan | **STALE** | 0e99ab5 | 0 | 2026-12-22T14:03:46.966Z | raport z commita 0e99ab5, HEAD to c0b9525 — kod się różni · Skan sekretów: czysto. |
-| lint | **STALE** | 0e99ab5 | 0 | 2026-12-22T14:04:49.043Z | raport z commita 0e99ab5, HEAD to c0b9525 — kod się różni |
-| test | **STALE** | 0e99ab5 | 1 | 2026-12-22T14:13:21.860Z | raport z commita 0e99ab5, HEAD to c0b9525 — kod się różni · Test Files  28 failed \| 503 passed (531) · Tests  38 failed \| 4812 passed (4850) |
-| build | **STALE** | 0e99ab5 | 0 | 2026-12-22T14:15:26.179Z | raport z commita 0e99ab5, HEAD to c0b9525 — kod się różni · built in 47.74s |
+| secret-scan | **STALE** | 0e99ab5 | 0 | 2026-12-22T14:03:46.966Z | raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni · Skan sekretów: czysto. |
+| lint | **STALE** | 0e99ab5 | 0 | 2026-12-22T14:04:49.043Z | raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni |
+| test | **STALE** | 0e99ab5 | 1 | 2026-12-22T14:13:21.860Z | raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni · Test Files  28 failed \| 503 passed (531) · Tests  38 failed \| 4812 passed (4850) |
+| build | **STALE** | 0e99ab5 | 0 | 2026-12-22T14:15:26.179Z | raport z commita 0e99ab5, HEAD to 3081c78 — kod się różni · built in 47.74s |
 | apk | **STALE** | eddd44b | — | 2026-12-11T01:15:59.721Z | sprawdzenie starsze niż 7 dni · v6.3.3-deb-startup-fix · jarvis-apex-v4.apk |
 
 ## Główne moduły (pliki śledzone)
-`tests` 538 · `src/lib` 465 · `docs` 271 · `project-memory` 176 · `src/components` 148 · `skills` 104 · `QA` 73 · `android` 65 · `electron` 58 · `scripts` 55 · `(root)` 36 · `portable` 30
+`tests` 543 · `src/lib` 466 · `docs` 271 · `project-memory` 181 · `src/components` 154 · `skills` 104 · `QA` 73 · `android` 65 · `electron` 58 · `scripts` 57 · `(root)` 36 · `forge` 31
 
 ## Workflowy CI
 `android-v2.yml` (workflow_dispatch/push) · `android.yml` (push/workflow_dispatch) · `deploy-modal.yml` (workflow_dispatch) · `ios.yml` (workflow_dispatch/push) · `ollama-exe.yml` (workflow_dispatch/push) · `release.yml` (workflow_dispatch/push) · `sd-exe.yml` (workflow_dispatch/push) · `test.yml` (push/pull_request/workflow_dispatch) · `ubuntu.yml` (workflow_dispatch/pull_request/push) · `windows.yml` (workflow_dispatch/push)
 
 ## Ostatnie commity
+- `3081c78` feat(forge-247): Beacon, quota engine SQLite WAL, reliable autonomy, Guardian 3-layer & 10 missions pack
 - `c0b9525` fix(cloud-sync): upload full bundle release on shallow clones and mirror to writable pendrive dir
 - `e28091f` feat(cloud-backup): immortal 3-mirror cloud sync (GitHub Private + Google Drive + USB), deploy script, post-co
 - `dba0096` feat(future-core): Nervous System + RAM Guard, Time-Travel Undo + Grace Window 10s, Forever/Forget Memory + Sk
 - `d793388` chore(forge-24x7): Test myślników i kropek w nazwach plików [memory_and_search_14_e1]
-- `4a85441` chore(forge-24x7): Test priorytetyzacji modeli Ollama wg RAM [forge_resilience_tests_11_e1]
 
 ## Otwarte sprawy z istniejącej dokumentacji (21)
 - K4. Dodać bootstrap Ubuntu — `docs/JARVIS_REPAIR_PLAN.md:43`
@@ -48,13 +48,13 @@
 - Keystore w repo + rotacja klucza; self-signed EXE — nieodwracalne wobec Sklepu Play. — `docs/DEVLOG.md:19`
 - … +7 w CURRENT_STATE.json
 
-## Dziennik agentów (144/144 poprawnych)
+## Dziennik agentów (145/145 poprawnych)
+- 2026-12-25T02:37:27.106Z · antigravity · `forge-beacon` → Decyzja właściciela o scaleniu feat/forge-beacon oraz aktualizacja agy 1.5.0 -> 1.6.0+ (agy usage --
 - 2026-12-25T02:11:11.703Z · antigravity · `forge-247-guardian` → Właściciel decyduje o włączeniu sidecarów w UI Automations, wklejeniu darmowych kluczy API i scaleni
 - 2026-12-22T14:03:10.613Z · codex · `blue-sovereign-forge-control` → Kontynuować run forge-20261222T114955Z-967b14 w local_only; sprawdzić wynik lokalnego qwen2.5-coder:
 - 2026-12-22T13:30:02.567Z · codex · `blue-sovereign-forge-control` → Wdrożyć commit do Jarvis-latest i wznowić misję w worktree.
 - 2026-12-21T13:12:19.914Z · antigravity · `jarvis-forge-10` → Opcjonalnie uruchomić testy głosowe mikrofonu Jabra na żywo i ocenić użyteczność Auto-Routera na pra
-- 2026-12-21T12:43:21.126Z · antigravity · `jarvis-forge-9-standalone-ide-daemon-guardrails-stream-json` → Użytkownik może 1 klikiem otworzyć osobne okno Forge IDE oraz zalogować opcjonalnie claude_code/gh/A
-- **Następny krok (ostatnie zdarzenie):** Właściciel decyduje o włączeniu sidecarów w UI Automations, wklejeniu darmowych kluczy API i scaleniu feat/forge-247-guardian.
+- **Następny krok (ostatnie zdarzenie):** Decyzja właściciela o scaleniu feat/forge-beacon oraz aktualizacja agy 1.5.0 -> 1.6.0+ (agy usage --json).
 
 ## Decyzje: ADR-0001-project-memory (proposed (czeka na recenzję człowieka lub innego agenta)), ADR-0002-autocore (accepted), ADR-0003-apex-linux-android-ux (proposed), ADR-0004-omni-pilot (proposed), ADR-0005-omni-frontier (proposed), ADR-0006-ux-obsidian-precision (proposed), ADR-0007-symbiont-ghost-ar (proposed), ADR-0008-master-interface-and-siteos2 (proposed), ADR-0009-jarvis-forge-evolution (proposed), ADR-0010-jarvis-live-voice (proposed), ADR-0011-full-autonomy-direct-phone-actions (proposed), ADR-0012-staged-readiness-gate-and-zero-key-ai (proposed), ADR-0013-dual-cortex-ubuntu-android (proposed), ADR-0014-auto-updates-and-fault-immunity (proposed), ADR-0015-owner-unrestricted-autonomy (proposed), ADR-0016-voice-popup-auto-accept-and-live-priority (proposed), ADR-0017-colab-full-parity-and-unrestricted-tools (proposed), ADR-0018-jarvis-autonomy-and-command-center-3 (proposed), ADR-0019-jarvis-autonomous-intelligence-mesh-4 (proposed), ADR-0020-zero-touch-autonomous-ai-gateway (Accepted), ADR-0021-gemini-live-qwen38-dual-cortex (Accepted), ADR-0022-forge-247-beacon-and-guardian (Accepted (branch `feat/forge-247-guardian`, przed scaleniem do `main`)), ADR-0023-agent-pipeline-verified-loop (Accepted (projekt wstępny Strażnika przed atomowymi krokami Forge)), ADR-0024-giant-files-extraction-plan (Accepted (plan rundowy Strażnika — maks. 1 wydzielenie na noc)), ADR-0025-e2e-smoke-browser-operator-choice (Accepted) · nieudane podejścia: 9
 

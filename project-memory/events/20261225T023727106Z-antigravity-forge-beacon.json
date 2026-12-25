@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-25T02:37:27.106Z",
+  "taskId": "forge-beacon",
+  "agent": "antigravity",
+  "branch": "feat/forge-beacon",
+  "startCommit": "3081c7808d38a30657a6f27bcbad7ba49becbd4f",
+  "endCommit": "UNCOMMITTED",
+  "summary": "Dopełniono FORGE BEACON · MISJA: gałąź feat/forge-beacon, konsument Beacon w electron/ghost-overlay.cjs, walidacja pamięci w Stop hook, dekompozycja ForgeWorkspace.tsx (3266->2190 linii), test 7 (DST Europe/Warsaw finishAtLocal + prompt injection + GhostOverlay), weryfikacja przeglądarki w 1920x1080/1366x768/390x844 (0 błędów JS/React/Forge) i poprawki mobilnego CSS.",
+  "changedFiles": [
+    "agents/hooks/stop-secret-scan.mjs",
+    "electron/ghost-overlay.cjs",
+    "src/components/ForgeWorkspace.tsx",
+    "src/components/forge/ForgeOverviewClassicPanels.tsx",
+    "src/components/forge/useForgeBeaconAndChanges.ts",
+    "src/styles/forgeSovereign.css",
+    "tests/forge247GuardianDressRehearsal.test.ts"
+  ],
+  "commands": [
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run scan:secrets",
+      "exitCode": 0
+    },
+    {
+      "command": "npx eslint (touched)",
+      "exitCode": 0
+    },
+    {
+      "command": "npx vitest run tests/forge247GuardianDressRehearsal.test.ts",
+      "exitCode": 0
+    }
+  ],
+  "testResults": [],
+  "problems": [],
+  "hypotheses": [],
+  "nextStep": "Decyzja właściciela o scaleniu feat/forge-beacon oraz aktualizacja agy 1.5.0 -> 1.6.0+ (agy usage --json).",
+  "relatedDecisions": [
+    "ADR-0022"
+  ],
+  "redactions": 0
+}
