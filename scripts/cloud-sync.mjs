@@ -32,7 +32,7 @@ const ROLLING_BRANCH = "jarvis7-latest-backup";
 const RELEASE_TAG = "jarvis7-cloud-snapshot";
 const GDRIVE_REMOTE = "gdrive:JARVIS_IMMORTAL_BACKUP";
 const PENDRIVE_REPO_DIR = "/media/qw/JARVIS_MIGRACJA/JARVIS/zrodla/Jarvis";
-const PENDRIVE_MIRROR_DIR = "/media/qw/JARVIS_MIGRACJA/JARVIS/zrodla/CLOUD_MIRROR";
+const PENDRIVE_MIRROR_DIR = "/media/qw/JARVIS_MIGRACJA/JARVIS/zrodla/Jarvis/.jarvis-cloud-mirror";
 const STATUS_FILE = path.join(os.homedir(), ".config", "jarvis", "cloud-backup-status.json");
 
 const CLOUD_SECRET_RES = [
@@ -280,47 +280,78 @@ async function main() {
       // C) Lustro 1: Prywatne GitHub (Talent620/JARVIS-PRIVATE)
       mirrors.githubPrivate.attempted = true;
       ensurePrivateRemote();
-      const pushBranch = branch !== "HEAD"
-        ? runCmd("git", ["push", PRIVATE_REMOTE_NAME, `HEAD:refs/heads/${branch}`], { timeoutMs: 180_000 })
-        : { ok: true };
-      const pushRolling = runCmd("git", ["push", "--force", PRIVATE_REMOTE_NAME, `HEAD:refs/heads/${ROLLING_BRANCH}`], { timeoutMs: 180_000 });
-
-      if (pushBranch.ok && pushRolling.ok) {
-        mirrors.githubPrivate.ok = true;
-        if (!args.skipRelease) {
-          const checkRel = runCmd("gh", ["release", "view", RELEASE_TAG, "-R", PRIVATE_REPO_SLUG, "--json", "url"], { timeoutMs: 30_000 });
-          if (!checkRel.ok) {
-            const notes = `Automatyczna nieśmiertelna kopia JARVIS 7.0\n\n- Commit: \`${shortCommit}\` (\`${branch}\`)\n- Powód: \`${args.reason}\`\n- Data: ${nowIso}\n- Bundle SHA-256: \`${bundleInfo.sha256}\`\n- Odtworzenie: \`git clone JARVIS_7_LATEST.bundle Jarvis-latest\``;
-            runCmd("gh", [
-              "release", "create", RELEASE_TAG,
-              "-R", PRIVATE_REPO_SLUG,
-              "--target", ROLLING_BRANCH,
-              "--title", "JARVIS 7.0 — Nieśmiertelna Kopia Chmurowa",
-              "--notes", notes,
-            ], { timeoutMs: 45_000 });
-          } else {
-            runCmd("gh", [
-              "release", "edit", RELEASE_TAG,
-              "-R", PRIVATE_REPO_SLUG,
-              "--notes", `Ostatnia aktualizacja: ${nowIso}\nCommit: \`${shortCommit}\` (\`${branch}\`)\nPowód: \`${args.reason}\`\nBundle SHA-256: \`${bundleInfo.sha256}\``,
-            ], { timeoutMs: 30_000 });
-          }
-          const uploadRes = runCmd("gh", [
-            "release", "upload", RELEASE_TAG,
-            bundlePath, manifestPath, memPath,
-            "-R", PRIVATE_REPO_SLUG,
-            "--clobber",
-          ], { timeoutMs: 240_000 });
-          if (uploadRes.ok) {
-            mirrors.githubPrivate.releaseUrl = `https://github.com/${PRIVATE_REPO_SLUG}/releases/tag/${RELEASE_TAG}`;
-          } else {
-            mirrors.githubPrivate.releaseError = (uploadRes.stderr || uploadRes.stdout).slice(0, 240);
-          }
-        } else {
-          mirrors.githubPrivate.releaseUrl = `https://github.com/${PRIVATE_REPO_SLUG}/releases/tag/${RELEASE_TAG}`;
+      const isShallow = runCmd("git", ["rev-parse", "--is-shallow-repository"]).stdout === "true";
+      let pushOk = false;
+      if (!isShallow) {
+        const pushBranch = branch !== "HEAD"
+          ? runCmd("git", ["push", "--no-thin", PRIVATE_REMOTE_NAME, `HEAD:refs/heads/${branch}`], { timeoutMs: 180_000 })
+          : { ok: true };
+        const pushRolling = runCmd("git", ["push", "--no-thin", "--force", PRIVATE_REMOTE_NAME, `HEAD:refs/heads/${ROLLING_BRANCH}`], { timeoutMs: 180_000 });
+        pushOk = Boolean(pushBranch.ok && pushRolling.ok);
+        if (!pushOk) {
+          mirrors.githubPrivate.branchPushWarning = (pushRolling.stderr || pushBranch.stderr || "push_failed").slice(0, 200);
         }
       } else {
-        mirrors.githubPrivate.error = (pushRolling.stderr || pushBranch.stderr || "push_failed").slice(0, 240);
+        mirrors.githubPrivate.branchPushWarning = "shallow_repo_using_release_bundle";
+      }
+      mirrors.githubPrivate.branchPushed = pushOk;
+
+      let releaseTarget = ROLLING_BRANCH;
+      if (!pushOk) {
+        const viewRepo = runCmd("gh", ["repo", "view", PRIVATE_REPO_SLUG, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], { timeoutMs: 20_000 });
+        if (viewRepo.ok && viewRepo.stdout) {
+          releaseTarget = viewRepo.stdout.trim();
+        } else {
+          releaseTarget = "feature/ui-redesign";
+        }
+      }
+
+      if (!args.skipRelease) {
+        const checkRel = runCmd("gh", ["release", "view", RELEASE_TAG, "-R", PRIVATE_REPO_SLUG, "--json", "url"], { timeoutMs: 30_000 });
+        const notes = [
+          "Automatyczna nieśmiertelna kopia JARVIS 7.0",
+          "",
+          `- Ostatnia aktualizacja: ${nowIso}`,
+          `- Commit: \`${shortCommit}\` (\`${branch}\`)`,
+          `- Powód: \`${args.reason}\``,
+          `- Bundle SHA-256: \`${bundleInfo.sha256}\``,
+          `- Rozmiar paczki: ${(bundleInfo.bytes / (1024 * 1024)).toFixed(1)} MB`,
+          `- Odtworzenie na dowolnym PC: \`git clone JARVIS_7_LATEST.bundle Jarvis-latest && cd Jarvis-latest && npm ci && npm run build\``,
+        ].join("\n");
+        if (!checkRel.ok) {
+          runCmd("gh", [
+            "release", "create", RELEASE_TAG,
+            "-R", PRIVATE_REPO_SLUG,
+            "--target", releaseTarget,
+            "--title", "JARVIS 7.0 — Nieśmiertelna Kopia Chmurowa",
+            "--notes", notes,
+          ], { timeoutMs: 45_000 });
+        } else {
+          runCmd("gh", [
+            "release", "edit", RELEASE_TAG,
+            "-R", PRIVATE_REPO_SLUG,
+            "--notes", notes,
+          ], { timeoutMs: 30_000 });
+        }
+        const uploadRes = runCmd("gh", [
+          "release", "upload", RELEASE_TAG,
+          bundlePath, manifestPath, memPath,
+          "-R", PRIVATE_REPO_SLUG,
+          "--clobber",
+        ], { timeoutMs: 300_000 });
+        if (uploadRes.ok) {
+          mirrors.githubPrivate.releaseUrl = `https://github.com/${PRIVATE_REPO_SLUG}/releases/tag/${RELEASE_TAG}`;
+          mirrors.githubPrivate.ok = true;
+        } else {
+          mirrors.githubPrivate.releaseError = (uploadRes.stderr || uploadRes.stdout).slice(0, 240);
+          mirrors.githubPrivate.error = mirrors.githubPrivate.releaseError;
+          mirrors.githubPrivate.ok = pushOk;
+        }
+      } else {
+        mirrors.githubPrivate.ok = pushOk;
+        if (pushOk) {
+          mirrors.githubPrivate.releaseUrl = `https://github.com/${PRIVATE_REPO_SLUG}/releases/tag/${RELEASE_TAG}`;
+        }
       }
 
       // D) Lustro 2: Google Drive przez rclone (jeśli skonfigurowany i zalogowany)

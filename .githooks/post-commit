@@ -5,5 +5,5 @@ if [ "${JARVIS_SKIP_CLOUD_HOOK:-0}" = "1" ]; then
   exit 0
 fi
 mkdir -p /dev/shm/jarvis-runtime 2>/dev/null || true
-nohup node scripts/cloud-sync.mjs --skip-release --reason post-commit > /dev/shm/jarvis-runtime/cloud-sync-hook.log 2>&1 </dev/null &
+nohup node scripts/cloud-sync.mjs --reason post-commit > /dev/shm/jarvis-runtime/cloud-sync-hook.log 2>&1 </dev/null &
 exit 0
