@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Cpu, Ear, Headphones, HelpCircle, Layers, Music, PanelBottom, PanelRight, Zap } from "lucide-react";
+import { Cloud, Cpu, Ear, Headphones, HelpCircle, Layers, Music, PanelBottom, PanelRight, Zap } from "lucide-react";
+import { desktop } from "../../lib/desktop";
 import { listAutonomousTasks, subscribeAutonomousTasks } from "../../lib/autonomousTasks";
 import { useConversationSessionState } from "../../lib/conversationSession";
 import { describeActiveBrain, getColabStatus } from "../../lib/colabConnect";
@@ -70,6 +71,8 @@ export default function WorkspaceStatusBar({
   const [bootSnap, setBootSnap] = useState(() => getUnifiedBootSnapshot());
   const [soundState, setSoundState] = useState(() => getSynapticState());
   const [wakeState, setWakeState] = useState(() => getDesktopWakeState());
+  const [ramInfo, setRamInfo] = useState<{ usedPct: number; availableMb: number; level: "ok" | "tight" | "critical" } | null>(null);
+  const [cloudInfo, setCloudInfo] = useState<{ ok: boolean; hasBackup?: boolean; summary?: string } | null>(null);
   const [, setWorkspaceTick] = useState(0);
 
   useEffect(() => {
@@ -79,6 +82,16 @@ export default function WorkspaceStatusBar({
     const offBoot = subscribeUnifiedBoot(setBootSnap);
     const offSound = subscribeSynapticSoundscape(setSoundState);
     const offWake = subscribeDesktopWake(setWakeState);
+    const d = desktop();
+    void d?.nervousStatus?.().then((st) => {
+      if (st?.ram) setRamInfo({ usedPct: st.ram.usedPct, availableMb: st.ram.availableMb, level: st.ram.level });
+    }).catch(() => {});
+    void d?.cloudBackupStatus?.().then((st) => {
+      if (st) setCloudInfo({ ok: Boolean(st.ok), hasBackup: Boolean(st.hasBackup), summary: st.summary });
+    }).catch(() => {});
+    const offNervous = d?.onNervousStatus?.((st) => {
+      if (st?.ram) setRamInfo({ usedPct: st.ram.usedPct, availableMb: st.ram.availableMb, level: st.ram.level });
+    });
     const timer = setInterval(() => setHeapMb(readUiHeapMb()), 15_000);
     return () => {
       offTasks();
@@ -87,6 +100,7 @@ export default function WorkspaceStatusBar({
       offBoot();
       offSound();
       offWake();
+      offNervous?.();
       clearInterval(timer);
     };
   }, []);
@@ -208,6 +222,51 @@ export default function WorkspaceStatusBar({
           >
             <HelpCircle size={12} aria-hidden="true" />
             <span>Pomoc</span>
+          </button>
+        )}
+        {ramInfo && (
+          <button
+            type="button"
+            className={`acc-sb-btn${ramInfo.level === "ok" ? "" : " is-warn"}`}
+            data-testid="statusbar-ram-btn"
+            onClick={() => {
+              void desktop()?.nervousHeal?.({ reason: "statusbar", trimRam: true }).then((st) => {
+                if (st?.ram) setRamInfo({ usedPct: st.ram.usedPct, availableMb: st.ram.availableMb, level: st.ram.level });
+                toast(`↻ Połączenia odświeżone · RAM wolny: ${st?.ram?.availableMb ?? "?"} MB`);
+              }).catch(() => {});
+            }}
+            title="RAM Guard — kliknij, aby zwolnić cache RAM i odświeżyć połączenia usług"
+          >
+            <span
+              style={{
+                display: "inline-block",
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                marginRight: 4,
+                background: ramInfo.level === "critical" ? "#ef4444" : ramInfo.level === "tight" ? "#f59e0b" : "#10b981",
+              }}
+              aria-hidden="true"
+            />
+            <span>RAM {ramInfo.usedPct}% ({ramInfo.availableMb} MB)</span>
+          </button>
+        )}
+        {desktop()?.cloudBackupNow && (
+          <button
+            type="button"
+            className={`acc-sb-btn${cloudInfo?.hasBackup ? " is-on" : ""}`}
+            data-testid="statusbar-cloud-backup-btn"
+            onClick={() => {
+              toast("☁ Wysyłam nieśmiertelną kopię JARVIS 7.0 do chmury…");
+              void desktop()?.cloudBackupNow?.({ reason: "statusbar" }).then((st) => {
+                setCloudInfo({ ok: Boolean(st?.ok), hasBackup: Boolean(st?.hasBackup), summary: st?.summary });
+                toast(st?.ok ? `☁ ${st.summary || "Kopia zapisana w chmurze!"}` : `⚠ Kopia w chmurze: ${st?.error || "błąd"}`);
+              }).catch(() => toast("⚠ Błąd uruchamiania kopii w chmurze."));
+            }}
+            title={cloudInfo?.summary || "Kliknij, aby zapisać pełną kopię JARVIS 7.0 w chmurze (GitHub Private + Google Drive + USB)"}
+          >
+            <Cloud size={12} aria-hidden="true" />
+            <span>{cloudInfo?.hasBackup ? "Chmura ✓" : "Kopia"}</span>
           </button>
         )}
         <span className="ows-sb-sep" aria-hidden="true">·</span>

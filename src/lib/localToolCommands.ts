@@ -16,6 +16,7 @@ export type LocalUiCommandAction =
   | { type: "live_autonomous" }
   | { type: "memory_sync"; action: "push" | "status" }
   | { type: "memory_forever_list" }
+  | { type: "cloud_backup"; action: "run" | "status" }
   | { type: "free_api_hub" }
   | { type: "sleep_cycle" }
   | { type: "power_toolkit_list" }
@@ -114,6 +115,12 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
   }
   if (/^(?:pokaz\s+odruchy|lista\s+odruchow|skompilowane\s+(?:odruchy|skille))$/.test(f)) {
     return { name: "compiled_reflex_manager", input: { action: "list" } };
+  }
+  if (/^(?:zapisz\s+kopie\s+w\s+chmurze|kopia\s+w\s+chmurze|backup\s+w\s+chmurze|zaktualizuj\s+kopie\s+w\s+chmurze|synchronizuj\s+z\s+chmura)$/.test(f)) {
+    return { name: "ui_command", input: { type: "cloud_backup", action: "run" } };
+  }
+  if (/^(?:status\s+kopii\s+w\s+chmurze|status\s+backupu|sprawdz\s+kopie\s+w\s+chmurze)$/.test(f)) {
+    return { name: "ui_command", input: { type: "cloud_backup", action: "status" } };
   }
   if (/^(?:co\s+pamietasz\s+na\s+zawsze|pokaz\s+pamiec\s+trwala|co\s+o\s+mnie\s+pamietasz|lista\s+pamieci)$/.test(f)) {
     return { name: "ui_command", input: { type: "memory_forever_list" } };
@@ -469,5 +476,56 @@ export function parseLocalToolCommand(text: string): LocalToolCommand | null {
     }
   }
 
+  // Automatyczne uruchomienie skompilowanego odruchu (0 ms, bez cyklicznego importu skillCompiler).
+  const reflexId = findCompiledReflexIdLocal(f);
+  if (reflexId) {
+    return { name: "compiled_reflex_manager", input: { action: "run", query: reflexId } };
+  }
+
   return null;
+}
+
+function findCompiledReflexIdLocal(normalizedInput: string): string | null {
+  try {
+    if (typeof localStorage === "undefined" || !normalizedInput) return null;
+    const raw = localStorage.getItem("jarvis.compiledReflexes.v1");
+    if (!raw || raw === "[]") return null;
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list) || !list.length) return null;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (r && r.normalizedTrigger === normalizedInput && typeof r.id === "string") {
+        return r.id;
+      }
+    }
+    const inTokens = normalizedInput.split(" ").filter((w) => w.length >= 3);
+    if (!inTokens.length) return null;
+    const inSet = new Set(inTokens);
+    let bestId: string | null = null;
+    let bestScore = 0;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || typeof r.normalizedTrigger !== "string" || typeof r.id !== "string") continue;
+      const rTokens = r.normalizedTrigger.split(" ").filter((w: string) => w.length >= 3);
+      if (!rTokens.length) continue;
+      let hits = 0;
+      const seen = new Set<string>();
+      for (let j = 0; j < rTokens.length; j++) {
+        const tok = rTokens[j];
+        if (!seen.has(tok) && inSet.has(tok)) {
+          seen.add(tok);
+          hits += 1;
+        }
+      }
+      const unionCount = new Set([...inTokens, ...rTokens]).size;
+      const score = unionCount > 0 ? hits / unionCount : 0;
+      if (score >= 0.75 && score > bestScore) {
+        bestId = r.id;
+        bestScore = score;
+      }
+    }
+    return bestId;
+  } catch {
+    return null;
+  }
 }

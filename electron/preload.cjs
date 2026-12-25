@@ -283,6 +283,9 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
     return () => ipcRenderer.removeListener("jarvis:nervous-status", h);
   },
   whisperHudSyncGrace: (payload) => ipcRenderer.invoke("jarvis:whisper-hud-sync-grace", payload || null),
+  cloudBackupStatus: () => ipcRenderer.invoke("jarvis:cloud-backup-status"),
+  cloudBackupNow: (payload) => ipcRenderer.invoke("jarvis:cloud-backup-now", payload || {}),
+  liveMemorySync: (payload) => ipcRenderer.invoke("jarvis:live-memory-sync", payload || {}),
   onDownloadsGuardianEvent: (cb) => {
     const h = (_e, entry) => cb(entry || {});
     ipcRenderer.on("jarvis:downloads-guardian-event", h);

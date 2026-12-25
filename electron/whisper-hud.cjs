@@ -71,7 +71,7 @@ function buildWhisperHtml(token) {
   .clip.is-err .clip-h{color:#fde68a}
   .clip-b{color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:monospace;font-size:11px}
   .actions{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-  .actions2{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .actions2{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
   .nervous{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid rgba(45,212,191,.28);border-radius:9px;background:#06101f;padding:5px 9px;font-size:11px;color:#cbd5e1}
   .nervous.is-tight{border-color:rgba(245,158,11,.6);color:#fde68a}
   .nervous.is-critical{border-color:rgba(239,68,68,.75);color:#fecaca}
@@ -121,7 +121,8 @@ function buildWhisperHtml(token) {
     <button type="button" class="btn sm" id="aRemForever">🔒 Na zawsze</button>
     <button type="button" class="btn sm" id="aForget">🧹 Zapomnij</button>
     <button type="button" class="btn sm" id="aUndo">⏪ Cofnij</button>
-    <button type="button" class="btn sm" id="aSleep">🌙 Sen / Skille</button>
+    <button type="button" class="btn sm" id="aSleep">🌙 Sen</button>
+    <button type="button" class="btn sm" id="aCloud">☁ Kopia</button>
   </div>
   <div class="results" id="results"></div>
   <div class="foot">
@@ -237,8 +238,9 @@ function buildWhisperHtml(token) {
         nb.className = "nervous" + (lvl === "critical" ? " is-critical" : (lvl === "tight" ? " is-tight" : ""));
         var liveMark = svc.liveVoice && svc.liveVoice.running ? "✓" : "○";
         var olMark = svc.ollama && svc.ollama.running ? "✓" : "○";
+        var cloudMark = d.cloudBackup && d.cloudBackup.ok ? "✓" : "—";
         nt.innerHTML = '<span class="dot"></span>';
-        nt.appendChild(document.createTextNode("RAM " + (ram.usedPct || 0) + "% (" + (ram.availableMb || 0) + " MB wolne) · Live " + liveMark + " · Ollama " + olMark));
+        nt.appendChild(document.createTextNode("RAM " + (ram.usedPct || 0) + "% (" + (ram.availableMb || 0) + " MB wolne) · Live " + liveMark + " · Ollama " + olMark + " · ☁ " + cloudMark));
       }
       var gb = document.getElementById("graceBar");
       var gt = document.getElementById("graceText");
@@ -268,6 +270,7 @@ function buildWhisperHtml(token) {
   document.getElementById("aForget").addEventListener("click", function(){ sendCmd("forget_memory"); });
   document.getElementById("aUndo").addEventListener("click", function(){ sendCmd("undo_last"); });
   document.getElementById("aSleep").addEventListener("click", function(){ sendCmd("sleep_cycle"); });
+  document.getElementById("aCloud").addEventListener("click", function(){ sendCmd("cloud_backup"); });
   window.addEventListener("focus", function(){ refreshClip(); refreshHudState(); });
   refreshClip();
   refreshHudState();
@@ -302,7 +305,7 @@ function readJsonBody(req, maxBytes = 8192) {
   });
 }
 
-function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, hideFn, getNervousStatus, getGraceState }) {
+function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, hideFn, getNervousStatus, getGraceState, getCloudBackupStatus }) {
   const token = nodeCrypto.randomBytes(24).toString("hex");
   let server = null;
   let port = 0;
@@ -337,6 +340,7 @@ function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchComma
           if (urlObj.pathname === "/api/hud-state" && req.method === "GET") {
             let nervous = null;
             let grace = [];
+            let cloudBackup = null;
             try {
               if (typeof getNervousStatus === "function") nervous = getNervousStatus() || null;
             } catch { /* ignore */ }
@@ -346,7 +350,10 @@ function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchComma
                 grace = Array.isArray(rawGrace) ? rawGrace : [];
               }
             } catch { /* ignore */ }
-            return sendJson(200, { ok: true, nervous, grace });
+            try {
+              if (typeof getCloudBackupStatus === "function") cloudBackup = getCloudBackupStatus() || null;
+            } catch { /* ignore */ }
+            return sendJson(200, { ok: true, nervous, grace, cloudBackup });
           }
           if (urlObj.pathname === "/whisper/context" && req.method === "GET") {
             const rawClip = clipboard && typeof clipboard.readText === "function" ? clipboard.readText() : "";
@@ -419,7 +426,7 @@ function createWhisperHudServer({ clipboard, shell, getDocBrain, onDispatchComma
   return { ensureStarted, destroy, token };
 }
 
-function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, getNervousStatus, getGraceState }) {
+function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain, onDispatchCommand, redactSecrets, getNervousStatus, getGraceState, getCloudBackupStatus }) {
   let win = null;
   let visible = false;
   let syncedGraceState = [];
@@ -439,6 +446,7 @@ function createWhisperHud({ BrowserWindow, screen, clipboard, shell, getDocBrain
     redactSecrets,
     hideFn: hide,
     getNervousStatus,
+    getCloudBackupStatus,
     getGraceState: () => (Array.isArray(syncedGraceState) && syncedGraceState.length ? syncedGraceState : (typeof getGraceState === "function" ? getGraceState() : [])),
   });
 

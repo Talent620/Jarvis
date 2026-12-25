@@ -44,12 +44,14 @@ import {
 } from "../src/lib/skillCompiler";
 import { hasSkill } from "../src/lib/skills";
 import { createLiveMemoryStore } from "../live-voice/memory.mjs";
+import { redactCloudSnapshotText, summarizeCloudBackupStatus } from "../scripts/cloud-sync.mjs";
 
 const require = createRequire(import.meta.url);
 const nervousMod = require("../electron/nervous-system.cjs");
 const rollbackMod = require("../electron/rollback-staging.cjs");
 const linuxFilesMod = require("../electron/linux-files.cjs");
 const whisperHudMod = require("../electron/whisper-hud.cjs");
+const cloudBackupMod = require("../electron/cloud-backup.cjs");
 
 let prevMemory: typeof store.data.memory;
 let prevOpenLoops: typeof store.data.open_loops;
@@ -353,6 +355,7 @@ describe("Filar 4: Pływający Ghost HUD (/api/hud-state) + ES2019 Guard", () =>
       expect(html).toContain("aUndo");
       expect(html).toContain("aGraceStop");
       expect(html).toContain("aHeal");
+      expect(html).toContain("aCloud");
     } finally {
       srv.destroy();
     }
@@ -368,6 +371,7 @@ describe("Filar 4: Pływający Ghost HUD (/api/hud-state) + ES2019 Guard", () =>
       "src/lib/localToolCommands.ts",
       "src/components/GraceWindowBar.tsx",
       "src/components/MemoryCenter.tsx",
+      "src/components/workspace/WorkspaceStatusBar.tsx",
     ];
     for (const rel of files) {
       const content = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
@@ -376,5 +380,78 @@ describe("Filar 4: Pływający Ghost HUD (/api/hud-state) + ES2019 Guard", () =>
       expect(content).not.toMatch(/\.replaceAll\(/);
       expect(content).not.toMatch(/\.at\(/);
     }
+  });
+});
+
+describe("Faza 2: Nieśmiertelna Kopia w Chmurze + Auto-Odruchy 0 ms", () => {
+  it("redaguje klucze API i podsumowuje status luster chmurowych", () => {
+    const fakeOpenRouter = ["sk", "or", "v1", "1234567890abcdef1234567890"].join("-");
+    const fakeGoogle = ["AIza", "SyA1234567890123456789012345"].join("");
+    const dirty = `Mój klucz to ${fakeOpenRouter} oraz ${fakeGoogle}`;
+    const clean = redactCloudSnapshotText(dirty);
+    expect(clean).not.toContain(fakeOpenRouter);
+    expect(clean).not.toContain(fakeGoogle);
+    expect(clean).toContain("[REDACTED]");
+
+    const sum = summarizeCloudBackupStatus({
+      shortCommit: "abc1234",
+      updatedAt: "2026-12-25T02:00:00.000Z",
+      mirrors: {
+        githubPrivate: { ok: true },
+        googleDrive: { ok: false, needsAuth: true },
+        pendrive: { ok: true },
+      },
+    });
+    expect(sum).toContain("abc1234");
+    expect(sum).toContain("GitHub Private ✓");
+    expect(sum).toContain("USB ✓");
+    expect(sum).toContain("Google Drive");
+  });
+
+  it("cloud-backup.cjs zwraca bezpieczny status przy braku pliku i odczytuje zapisany stan", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-cb-"));
+    try {
+      const stPath = path.join(tmpDir, "cloud-backup-status.json");
+      const mgr = cloudBackupMod.createCloudBackupManager({ repoRoot: tmpDir, statusPath: stPath });
+      expect(mgr.getStatus()).toMatchObject({ ok: false, hasBackup: false });
+
+      fs.writeFileSync(stPath, JSON.stringify({ ok: true, shortCommit: "dba0096", summary: "OK" }), "utf8");
+      expect(mgr.getStatus()).toMatchObject({ ok: true, hasBackup: true, shortCommit: "dba0096" });
+
+      const missing = await mgr.runBackupNow({ reason: "test" });
+      expect(missing.ok).toBe(false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("komendy 0 ms rozpoznają backup w chmurze i automatycznie odpalają skompilowany odruch", () => {
+    expect(parseLocalToolCommand("zapisz kopię w chmurze")).toEqual({
+      name: "ui_command",
+      input: { type: "cloud_backup", action: "run" },
+    });
+    expect(parseLocalToolCommand("status kopii w chmurze")).toEqual({
+      name: "ui_command",
+      input: { type: "cloud_backup", action: "status" },
+    });
+
+    const runSnap = {
+      id: "r2",
+      goal: "Przygotuj poranny raport sprzedaży",
+      phase: "completed" as const,
+      steps: [
+        { id: "s1", title: "Zbierz leady", status: "done" as const },
+        { id: "s2", title: "Wyślij podsumowanie", status: "done" as const },
+      ],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    recordProcedureFromRun(runSnap as never);
+    recordProcedureFromRun(runSnap as never);
+    compileEligibleProcedures(2);
+
+    const matched = parseLocalToolCommand("przygotuj poranny raport sprzedaży");
+    expect(matched?.name).toBe("compiled_reflex_manager");
+    expect((matched?.input as { action?: string })?.action).toBe("run");
   });
 });

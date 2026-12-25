@@ -2075,6 +2075,44 @@ export default function SettingsPanel({ onClose, initialTab = "ai", initialAncho
                       />
                     </div>
 
+                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>
+                        ⏳ Okno Łaski dla akcji zewnętrznych (SMS / mail / telefon)
+                      </div>
+                      <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                        Nieblokujące odliczanie w rogu ekranu — nic nie musisz klikać, żeby poszło. Reagujesz tylko, gdy chcesz zatrzymać.
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {[
+                          { sec: 0, label: "0 s (natychmiast)" },
+                          { sec: 5, label: "5 s" },
+                          { sec: 10, label: "10 s (domyślnie)" },
+                          { sec: 15, label: "15 s" },
+                        ].map((opt) => {
+                          const cur = typeof s.graceWindowSec === "number" ? s.graceWindowSec : 10;
+                          const active = cur === opt.sec;
+                          return (
+                            <button
+                              key={opt.sec}
+                              type="button"
+                              className={`chip${active ? " on" : ""}`}
+                              style={{
+                                fontSize: 11.5,
+                                borderColor: active ? "rgba(45, 212, 191, 0.75)" : undefined,
+                                background: active ? "rgba(13, 148, 136, 0.22)" : undefined,
+                              }}
+                              onClick={() => {
+                                set({ graceWindowSec: opt.sec });
+                                toast(`⏳ Okno Łaski ustawione na ${opt.label}`);
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {systemActionsAvailable() && (
                       <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
                         {directCaps?.supported === false ? (

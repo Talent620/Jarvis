@@ -1700,6 +1700,24 @@ export default function App() {
             setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: rep.morningBreakthroughReport } : x)));
           }).catch(() => {});
           out = "🌙 Uruchamiam Cykl Snu Hipokampu — układam wątki dnia i szykuję Poranny Raport Przełomów…";
+        } else if (uiAct.type === "cloud_backup") {
+          if (uiAct.action === "status") {
+            out = "☁ Sprawdzam status nieśmiertelnej kopii w chmurze…";
+            void desktop()?.cloudBackupStatus?.().then((st) => {
+              const msg = st?.summary
+                ? `☁ **Status kopii w chmurze:** ${st.summary}`
+                : "☁ **Kopia w chmurze:** jeszcze nie wykonana. Powiedz *„zapisz kopię w chmurze”*.";
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }).catch(() => {});
+          } else {
+            out = "☁ Wysyłam nieśmiertelną kopię JARVIS 7.0 do chmury (GitHub Private + Google Drive + USB)…";
+            void desktop()?.cloudBackupNow?.({ reason: "command" }).then((st) => {
+              const msg = st?.ok
+                ? `✅ **Kopia zapisana w chmurze:** ${st.summary || "gotowe"}`
+                : `⚠ **Błąd kopii w chmurze:** ${st?.error || "brak połączenia"}`;
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: msg } : x)));
+            }).catch(() => {});
+          }
         } else if (uiAct.type === "memory_forever_list") {
           const pinnedList = listForeverMemories();
           const totalCount = (store.data.memory || []).filter((f) => !f.invalid_at).length;
@@ -2978,6 +2996,7 @@ export default function App() {
           return;
         }
         const saved = rememberForever("", txt);
+        void desktop()?.liveMemorySync?.({ action: "remember_forever", text: saved.value }).catch(() => {});
         toast(`🔒 Zapamiętane na zawsze: ${saved.key}`);
         return;
       }
@@ -2988,7 +3007,15 @@ export default function App() {
           return;
         }
         const res = forgetMemoryByQuery(q);
+        void desktop()?.liveMemorySync?.({ action: "forget", query: q }).catch(() => {});
         toast(res.totalRemoved > 0 ? `🧹 Usunięto z pamięci: ${res.totalRemoved}` : `Nie znaleziono wpisów dla „${q}”.`);
+        return;
+      }
+      if (act === "cloud_backup") {
+        toast("☁ Wysyłam nieśmiertelną kopię JARVIS 7.0 do chmury…");
+        void desktop()?.cloudBackupNow?.({ reason: "hud" })
+          .then((st) => toast(st?.ok ? `☁ ${st.summary || "Kopia zapisana w chmurze!"}` : `⚠ Kopia w chmurze: ${st?.error || "błąd"}`))
+          .catch(() => toast("⚠ Nie udało się wysłać kopii w chmurze."));
         return;
       }
       if (act === "undo_last") {

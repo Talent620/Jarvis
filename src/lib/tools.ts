@@ -556,19 +556,24 @@ const tools: Tool[] = [
       const q = String(query || key || "").trim();
       if (!q) return "Nie podałeś, co mam zapomnieć.";
       const res = forgetMemoryByQuery(q);
-      // Best-effort sync z lokalnym Live Voice (jeśli działa na 127.0.0.1:3230).
+      // Best-effort sync z lokalnym Live Voice (najpierw przez most Electrona z aktywnym tokenem).
       try {
-        const liveUrl = String(store.settings.liveVoiceUrl || "http://127.0.0.1:3230").replace(/\/+$/, "");
-        const tok = String(store.settings.liveVoiceToken || "").trim();
-        if (tok && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(liveUrl)) {
-          void fetchTimeout(`${liveUrl}/api/memory/forget`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-jarvis-token": tok,
-            },
-            body: JSON.stringify({ query: q }),
-          }, 1500).catch(() => {});
+        const d = desktop();
+        if (d && typeof d.liveMemorySync === "function") {
+          void d.liveMemorySync({ action: "forget", query: q }).catch(() => {});
+        } else {
+          const liveUrl = String(store.settings.liveVoiceUrl || "http://127.0.0.1:3230").replace(/\/+$/, "");
+          const tok = String(store.settings.liveVoiceToken || "").trim();
+          if (tok && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(liveUrl)) {
+            void fetchTimeout(`${liveUrl}/api/memory/forget`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "x-jarvis-token": tok,
+              },
+              body: JSON.stringify({ query: q }),
+            }, 1500).catch(() => {});
+          }
         }
       } catch {
         /* ignore */
@@ -604,6 +609,11 @@ const tools: Tool[] = [
       const pid = store.settings.activeProjectId || undefined;
       if (forever === true) {
         const saved = rememberForever(k, val, { projectId: pid });
+        try {
+          void desktop()?.liveMemorySync?.({ action: "remember_forever", text: saved.value }).catch(() => {});
+        } catch {
+          /* ignore */
+        }
         return `🔒 Zapamiętane na zawsze: ${saved.key} = ${saved.value}.`;
       }
       rememberFact(k, val, pid);

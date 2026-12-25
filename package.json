@@ -48,6 +48,8 @@
     "live:e2e": "node tests/jarvis_live_20_pl_scenarios/run_e2e_20_pl.mjs",
     "jarvis:start": "bash scripts/start-jarvis-live.sh",
     "jarvis:update": "bash scripts/update-jarvis.sh",
+    "jarvis:backup": "node scripts/cloud-sync.mjs --reason manual",
+    "jarvis:deploy": "bash scripts/deploy-jarvis.sh",
     "jarvis:cloud-desktop": "bash scripts/jarvis-cloud-desktop.sh",
     "jarvis:start:apk": "bash scripts/start-jarvis-live.sh --lan",
     "dual-cortex": "bash scripts/jarvis-dual-cortex.sh",

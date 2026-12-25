@@ -329,6 +329,37 @@ export interface JarvisDesktop {
     ram?: { totalMb: number; availableMb: number; usedPct: number; level: "ok" | "tight" | "critical" };
   }) => void): () => void;
   whisperHudSyncGrace?(payload: Array<{ id: string; tool: string; label: string; summary: string; remainingMs: number; totalMs: number }> | null): Promise<{ ok: boolean }>;
+  cloudBackupStatus?(): Promise<{
+    ok: boolean;
+    hasBackup?: boolean;
+    running?: boolean;
+    updatedAt?: string;
+    commit?: string;
+    shortCommit?: string;
+    branch?: string;
+    bundleSha256?: string;
+    bundleBytes?: number;
+    memoryCount?: number;
+    summary?: string;
+    mirrors?: {
+      githubPrivate?: { ok?: boolean; releaseUrl?: string | null; error?: string | null };
+      googleDrive?: { ok?: boolean; needsAuth?: boolean; hint?: string | null; error?: string | null };
+      pendrive?: { ok?: boolean; error?: string | null };
+    };
+  }>;
+  cloudBackupNow?(payload?: { reason?: string; skipRelease?: boolean; includePublic?: boolean }): Promise<{
+    ok: boolean;
+    hasBackup?: boolean;
+    shortCommit?: string;
+    summary?: string;
+    error?: string;
+    mirrors?: {
+      githubPrivate?: { ok?: boolean; releaseUrl?: string | null };
+      googleDrive?: { ok?: boolean; needsAuth?: boolean; hint?: string | null };
+      pendrive?: { ok?: boolean };
+    };
+  }>;
+  liveMemorySync?(payload: { action: "remember_forever" | "forget"; text?: string; query?: string }): Promise<{ ok: boolean; error?: string; removed?: number }>;
   click?(x: number, y: number, window: string): Promise<string>;
   type(text: string, window?: string): Promise<string>;
   hotkey(combo: string, window?: string): Promise<string>;

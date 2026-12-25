@@ -77,6 +77,7 @@ const { createSafeStorageVault } = requireElectronModule("safe-storage-vault.cjs
 const { createDownloadsGuardian } = requireElectronModule("downloads-guardian.cjs");
 const { createRollbackStaging } = require("./rollback-staging.cjs");
 const { createNervousSystem } = require("./nervous-system.cjs");
+const { createCloudBackupManager } = require("./cloud-backup.cjs");
 const { prepareAndPairBrowserBridge, installBrowserExtensionPackage } = requireElectronModule("browser-bridge-installer.cjs");
 const { detectTailscaleStatus } = requireElectronModule("tailscale-mesh.cjs");
 const START_IN_TRAY = process.argv.includes("--tray") || process.argv.includes("--minimized");
@@ -740,6 +741,23 @@ function ensureTray() {
           label: "↻ Napraw połączenia / Zwolnij RAM",
           click: () => {
             if (nervousSystemInstance) void nervousSystemInstance.healNow({ reason: "tray", trimRam: true }).catch(() => {});
+          },
+        },
+        {
+          label: "☁ Kopia w chmurze teraz",
+          click: () => {
+            if (cloudBackupInstance) {
+              void cloudBackupInstance.runBackupNow({ reason: "tray" }).then((r) => {
+                try {
+                  if (Notification.isSupported()) {
+                    new Notification({
+                      title: "JARVIS Cloud Backup",
+                      body: (r && r.summary) || (r && r.ok ? "Kopia zapisana w chmurze." : "Błąd kopii w chmurze."),
+                    }).show();
+                  }
+                } catch { /* ignore */ }
+              }).catch(() => {});
+            }
           },
         },
         {
@@ -3213,6 +3231,7 @@ let docBrainInstance = null;
 let whisperHudInstance = null;
 let rollbackStagingInstance = null;
 let nervousSystemInstance = null;
+let cloudBackupInstance = null;
 let telegramBridgeInstance = null;
 
 function getDocBrain() {
@@ -3604,8 +3623,9 @@ if (!gotLock) {
         getDocBrain,
         redactSecrets: redactCrashSecrets,
         getNervousStatus: () => (nervousSystemInstance ? nervousSystemInstance.getStatus() : null),
+        getCloudBackupStatus: () => (cloudBackupInstance ? cloudBackupInstance.getStatus() : null),
         onDispatchCommand: (payload) => {
-          const quietActions = new Set(["remember_forever", "forget_memory", "undo_last", "grace_cancel", "nervous_heal", "sleep_cycle"]);
+          const quietActions = new Set(["remember_forever", "forget_memory", "undo_last", "grace_cancel", "nervous_heal", "sleep_cycle", "cloud_backup"]);
           if (!quietActions.has(String(payload && payload.action || ""))) {
             summonWindow();
           }
@@ -3698,6 +3718,47 @@ if (!gotLock) {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
       if (!whisperHudInstance || typeof whisperHudInstance.setGraceState !== "function") return { ok: false };
       return whisperHudInstance.setGraceState(Array.isArray(payload) ? payload : []);
+    });
+    cloudBackupInstance = createCloudBackupManager({
+      repoRoot: app.isPackaged ? path.join(os.homedir(), "Jarvis-latest") : path.join(__dirname, ".."),
+    });
+    ipcMain.handle("jarvis:cloud-backup-status", (event) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return cloudBackupInstance.getStatus();
+    });
+    ipcMain.handle("jarvis:cloud-backup-now", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      return await cloudBackupInstance.runBackupNow(payload || {});
+    });
+    ipcMain.handle("jarvis:live-memory-sync", async (event, payload = {}) => {
+      if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
+      try {
+        const st = await localLive().status();
+        const tok = st && typeof st.token === "string" ? st.token : "";
+        if (!st || !st.healthy || !tok) {
+          return { ok: false, error: "live_offline" };
+        }
+        const action = String(payload && payload.action || "");
+        const endpoint = action === "remember_forever"
+          ? "http://127.0.0.1:3230/api/memory/remember-forever"
+          : action === "forget"
+            ? "http://127.0.0.1:3230/api/memory/forget"
+            : "";
+        if (!endpoint) return { ok: false, error: "invalid_action" };
+        const bodyObj = action === "remember_forever"
+          ? { text: String(payload && payload.text || "") }
+          : { query: String(payload && payload.query || "") };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-jarvis-token": tok },
+          body: JSON.stringify(bodyObj),
+          signal: AbortSignal.timeout(2500),
+        });
+        const data = await res.json().catch(() => ({ ok: res.ok }));
+        return data && typeof data === "object" ? data : { ok: res.ok };
+      } catch (err) {
+        return { ok: false, error: String(err && err.message ? err.message : err) };
+      }
     });
     ipcMain.handle("jarvis:browser-ext-prepare-pair", async (event) => {
       if (!isTrustedIpc(event)) return { ok: false, error: "err:forbidden" };
