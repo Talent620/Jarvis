@@ -2464,4 +2464,102 @@ export async function updateForgeWeakPointsConfig(patch: {
   }
 }
 
+export type ForgeTaskTier = "free_auto" | "cli_agent" | "antigravity";
+
+export interface ForgeBacklogTask {
+  id: string;
+  title: string;
+  displayTitle: string;
+  prompt: string;
+  category: string;
+  boardCategory: string;
+  categoryLabelPl: string;
+  tier: ForgeTaskTier;
+  assignedAgent: string;
+  safeForFreeAuto: boolean;
+  tierReasonPl: string;
+  status: string;
+  custom?: boolean;
+  claimedBy: string | null;
+  claimedAt: string | null;
+  completedBy: string | null;
+  targetFiles: string[];
+  verifyTestFile: string;
+  order: number;
+  updatedAt?: string | null;
+  notebook?: { supervisorNotesPl?: string; userNotesPl?: string };
+}
+
+export interface ForgeBacklogSnapshot {
+  ok: boolean;
+  canonicalRepoPath: string;
+  queueState: string;
+  autoEnabled: boolean;
+  autoApplyVerified: boolean;
+  antigravityPromptPl: string;
+  categories: Array<{ id: string; labelPl: string }>;
+  tiers: Array<{ id: ForgeTaskTier; labelPl: string; shortPl: string; defaultAgent: string }>;
+  counts: {
+    total: number;
+    open: number;
+    byCategory: Record<string, number>;
+    byTier: { free_auto: number; cli_agent: number; antigravity: number };
+    byStatus: Record<string, number>;
+  };
+  tasks: ForgeBacklogTask[];
+  error?: string;
+}
+
+export async function getForgeBacklog(params: {
+  category?: string;
+  tier?: string;
+  status?: string;
+  q?: string;
+} = {}): Promise<ForgeBacklogSnapshot> {
+  const qs = new URLSearchParams();
+  if (params.category) qs.set("category", params.category);
+  if (params.tier) qs.set("tier", params.tier);
+  if (params.status) qs.set("status", params.status);
+  if (params.q) qs.set("q", params.q);
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return forgeFetch<ForgeBacklogSnapshot>(`/api/backlog${query}`);
+}
+
+export async function createForgeBacklogTask(payload: {
+  title: string;
+  prompt: string;
+  category?: string;
+  tier?: ForgeTaskTier | "";
+  assignedAgent?: string;
+  targetFiles?: string[];
+  verifyTestFile?: string;
+  priorityFront?: boolean;
+}): Promise<{ ok: boolean; task?: ForgeBacklogTask; error?: string }> {
+  return forgeFetch("/api/backlog/task", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runForgeBacklogAction(payload: {
+  taskId: string;
+  action: "claim" | "unclaim" | "complete" | "reset" | "promote_top" | "set_tier" | "set_category" | "run_now_free" | "dispatch_cli";
+  agent?: string;
+  harnessId?: string;
+  tier?: ForgeTaskTier;
+  category?: string;
+  summary?: string;
+}): Promise<{ ok: boolean; task?: ForgeBacklogTask; durationMs?: number; result?: { summary?: string; error?: string; ok?: boolean }; error?: string }> {
+  return forgeFetch("/api/backlog/task/action", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getForgeBacklogBrief(taskId: string, agent = ""): Promise<{ ok: boolean; brief?: string; error?: string }> {
+  const qs = new URLSearchParams({ taskId });
+  if (agent) qs.set("agent", agent);
+  return forgeFetch(`/api/backlog/brief?${qs.toString()}`);
+}
+
 export * from "./forgeQuotaClient";

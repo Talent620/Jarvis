@@ -12,7 +12,9 @@ import type {
   ForgeSecondBrainEntry,
 } from "../../lib/forgeQuotaClient";
 
-export type SimpleCockpitTab = "autonomy" | "task" | "limits" | "memory";
+import ForgeTaskBoardView from "./ForgeTaskBoardView";
+
+export type SimpleCockpitTab = "autonomy" | "backlog" | "task" | "limits" | "memory";
 
 const HUMAN_STEPS = ["1. Czyta", "2. Plan", "3. Zmiana", "4. Testy", "5. Gotowe"];
 
@@ -38,6 +40,7 @@ function statusPillPl(status: string, cooldownSec: number, enabled: boolean): { 
 }
 
 export default function ForgeSimpleCockpit({
+  connected = true,
   beacon,
   hud,
   changes,
@@ -61,7 +64,9 @@ export default function ForgeSimpleCockpit({
   onPingAllFree,
   onDeleteMemory,
   onRunPreflight,
+  onNotify,
 }: {
+  connected?: boolean;
   beacon: ForgeBeaconStatus | null;
   hud: ForgeQuotaHudSnapshot | null;
   changes: ForgeChangesSnapshot | null;
@@ -85,6 +90,7 @@ export default function ForgeSimpleCockpit({
   onPingAllFree: () => void;
   onDeleteMemory: (id: string) => void;
   onRunPreflight: (goalText: string) => void;
+  onNotify?: (msg: string, sev?: "info" | "ok" | "warn" | "error") => void;
 }) {
   const [tab, setTab] = useState<SimpleCockpitTab>("autonomy");
   const [selectedId, setSelectedId] = useState<string>("");
@@ -112,6 +118,16 @@ export default function ForgeSimpleCockpit({
           data-testid="fsc-tab-autonomy"
         >
           Autonomia na żywo
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "backlog"}
+          className={`fsc-tab${tab === "backlog" ? " is-active" : ""}`}
+          onClick={() => setTab("backlog")}
+          data-testid="fsc-tab-backlog"
+        >
+          Lista zadań
         </button>
         <button
           type="button"
@@ -144,6 +160,17 @@ export default function ForgeSimpleCockpit({
           Pamięć i ustawienia
         </button>
       </nav>
+
+      {tab === "backlog" && (
+        <div className="fsc-section">
+          <ForgeTaskBoardView
+            connected={connected}
+            autoEnabled={autoEnabled}
+            onToggleAuto={onToggleAuto}
+            onNotify={onNotify}
+          />
+        </div>
+      )}
 
       {tab === "autonomy" && (
         <div className="fsc-section">

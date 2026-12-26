@@ -21,6 +21,7 @@ const FORGE_URL = (process.env.FORGE_URL || "http://127.0.0.1:3220").replace(/\/
 function readForgeToken() {
   const candidates = [
     path.join(REPO_ROOT, ".jarvis-forge", "runtime", "connection.json"),
+    path.join(os.homedir(), ".config", "jarvis-ai-assistant", "jarvis-forge", "runtime", "connection.json"),
     path.join(os.homedir(), ".config", "jarvis-ai-assistant", "forge", "runtime", "connection.json"),
   ];
   for (const p of candidates) {

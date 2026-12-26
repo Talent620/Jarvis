@@ -12,6 +12,17 @@ Codex: 32 KiB łącznie).
 3. Przejrzyj ostatnie zdarzenia w `project-memory/events/` dla swojego obszaru oraz `project-memory/journal/failed-attempts.md`.
 4. Sprawdź decyzje w `project-memory/decisions/` i sekcje „odłożone decyzją właściciela” w `docs/DEVLOG.md` / `docs/PROGRESS.md`.
 
+## 1b. Kolejka Rozwoju JARVIS (Antigravity / Claude Code / Codex / Darmowe AI 0 zł)
+- **Jedyne aktualne repo:** `/home/qw/Jarvis-latest` (wskaźnik: `~/.config/jarvis/CURRENT_REPO.json`). Ignoruj archiwalne kopie.
+- **Szybka mapa (oszczędność limitów):** przeczytaj `project-memory/JARVIS_MAP.md` (~100 linii) zamiast skanować całe repo.
+- Gdy właściciel prosi *„zajmij się kolejką w moim aktualnym Jarvisie”*:
+  1. `node scripts/jarvis-queue.mjs next --agent <antigravity|claude_code|codex> --claim --format brief`
+  2. Czytaj i edytuj **wyłącznie** pliki z `PLIKI DOCELOWE` i `TEST WERYFIKACYJNY` briefu (małe zmiany, 0 zł w Forge).
+  3. Zweryfikuj komendą testu z briefu + `npm run scan:secrets`.
+  4. Zamknij: `node scripts/jarvis-queue.mjs done <ID> --agent <agent> --commit <sha> --summary "..."`.
+- **Podział poziomów:** `free_auto` (🟢 1–2 niechronione pliki + test → wykonuje Forge 0 zł w Worktree/Poczekalni), `cli_agent` (🔵 średnie → Claude Code / Codex), `antigravity` (🟣 złożone/architektoniczne → Antigravity).
+- Migawka bez uruchomionego `:3220`: `project-memory/FORGE_QUEUE.json`. Pełne zarządzanie: zakładka **Lista zadań** w Forge.
+
 ## 2. Zasady pracy
 - **Nie wykonuj ponownie ukończonych zadań** (patrz zdarzenia, CHANGELOG, `docs/JARVIS_REPAIR_PLAN.md`) bez zapisanego uzasadnienia.
 - **Nie cofaj ani nie usuwaj działających funkcji** bez zatwierdzonej decyzji (ADR lub wyraźna zgoda właściciela).

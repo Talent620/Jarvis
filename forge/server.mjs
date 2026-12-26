@@ -913,6 +913,145 @@ export function createForgeServer({
         return;
       }
 
+      // --- LISTA ZADAŃ / BACKLOG (3 POZIOMY: DARMOWE AI 0 ZŁ · CLAUDE/CODEX · ANTIGRAVITY) ---
+      if (req.method === "GET" && pathname === "/api/backlog") {
+        const snap = nonstopQueue.getBacklogSnapshot({
+          category: urlObj.searchParams.get("category") || "",
+          tier: urlObj.searchParams.get("tier") || "",
+          status: urlObj.searchParams.get("status") || "",
+          search: urlObj.searchParams.get("q") || "",
+        });
+        sendJson(req, res, 200, snap);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/backlog/brief") {
+        const taskId = urlObj.searchParams.get("taskId") || "";
+        const agent = urlObj.searchParams.get("agent") || "";
+        const out = nonstopQueue.getTaskBrief(taskId, agent);
+        sendJson(req, res, out.ok ? 200 : 404, out);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/backlog/task") {
+        const body = await readJsonBody(req);
+        const resEnq = nonstopQueue.enqueueCustomTask({
+          title: String(body.title || ""),
+          prompt: String(body.prompt || body.title || ""),
+          category: body.category ? String(body.category) : "custom",
+          tier: body.tier ? String(body.tier) : "",
+          assignedAgent: body.assignedAgent ? String(body.assignedAgent) : "",
+          targetFiles: Array.isArray(body.targetFiles) ? body.targetFiles : [],
+          verifyTestFile: body.verifyTestFile ? String(body.verifyTestFile) : "",
+          priorityFront: body.priorityFront !== false,
+          allowDuplicate: body.allowDuplicate === true,
+        });
+        sendJson(req, res, resEnq.ok ? 201 : (resEnq.duplicateBlocked ? 409 : 400), resEnq);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/backlog/task/action") {
+        const body = await readJsonBody(req);
+        const taskId = String(body.taskId || "").trim();
+        const action = String(body.action || "").trim();
+        if (!taskId || !action) {
+          sendJson(req, res, 400, { ok: false, error: "Wymagane taskId oraz action." });
+          return;
+        }
+        if (action === "claim") {
+          const out = nonstopQueue.updateTaskMeta(taskId, { claimedBy: String(body.agent || "antigravity") });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "unclaim") {
+          const out = nonstopQueue.updateTaskMeta(taskId, { claimedBy: null });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "complete") {
+          const out = nonstopQueue.updateTaskMeta(taskId, {
+            status: "COMPLETED",
+            completedBy: String(body.agent || "owner"),
+            summary: body.summary ? String(body.summary) : undefined,
+            commitSha: body.commitSha ? String(body.commitSha) : undefined,
+          });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "reset") {
+          const out = nonstopQueue.updateTaskMeta(taskId, { status: "PENDING" });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "promote_top") {
+          const out = nonstopQueue.updateTaskMeta(taskId, { priorityFront: true });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "set_tier") {
+          const out = nonstopQueue.updateTaskMeta(taskId, {
+            tier: String(body.tier || "cli_agent"),
+            assignedAgent: body.agent ? String(body.agent) : undefined,
+          });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "set_category") {
+          const out = nonstopQueue.updateTaskMeta(taskId, { category: String(body.category || "custom") });
+          sendJson(req, res, out.ok ? 200 : 404, out);
+          return;
+        }
+        if (action === "run_now_free") {
+          const out = await nonstopQueue.runSingleTaskNow(taskId);
+          sendJson(req, res, out.ok ? 200 : 400, out);
+          return;
+        }
+        if (action === "dispatch_cli") {
+          const harnessId = String(body.harnessId || "claude_code").trim();
+          const briefRes = nonstopQueue.getTaskBrief(taskId, harnessId);
+          if (!briefRes.ok) {
+            sendJson(req, res, 404, briefRes);
+            return;
+          }
+          nonstopQueue.updateTaskMeta(taskId, { claimedBy: harnessId, status: "RUNNING" });
+          const startedAt = Date.now();
+          let runRes;
+          try {
+            runRes = await runCliHarness({
+              harnessId,
+              prompt: briefRes.brief,
+              repoRoot: rootDefault,
+              mode: "write",
+              effort: String(body.effort || "medium"),
+              isolateInWorktree: true,
+              runtimeKeys: serverRuntimeKeys,
+              timeoutMs: Number(body.timeoutMs) || 180_000,
+            });
+          } catch (err) {
+            runRes = { ok: false, error: err instanceof Error ? err.message : String(err) };
+          }
+          const durationMs = Date.now() - startedAt;
+          const ok = runRes && runRes.ok !== false;
+          nonstopQueue.updateTaskMeta(taskId, {
+            claimedBy: null,
+            status: ok ? "READY_TO_APPLY" : "PENDING",
+            summary: ok
+              ? `Uruchomiono ${harnessId} (${Math.round(durationMs / 1000)} s) — sprawdź wynik w izolowanym worktree.`
+              : `Błąd ${harnessId}: ${String(runRes?.error || "niepowodzenie").slice(0, 220)}`,
+          });
+          sendJson(req, res, ok ? 200 : 500, {
+            ok,
+            taskId,
+            harnessId,
+            durationMs,
+            result: runRes,
+          });
+          return;
+        }
+        sendJson(req, res, 400, { ok: false, error: `Nieznana akcja backlog: ${action}` });
+        return;
+      }
+
       // --- KARTY ZMIAN I POCZEKALNIA (ETAP 3) ---
       if (req.method === "GET" && pathname === "/api/changes") {
         sendJson(req, res, 200, nonstopQueue.listChangeCards());

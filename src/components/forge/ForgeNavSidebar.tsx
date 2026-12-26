@@ -18,6 +18,7 @@ import type { ForgeNavSection } from "./forgeTypes";
 
 export interface ForgeNavSidebarProps {
   activeSection: ForgeNavSection;
+  backlogCount?: number;
   projectsCount?: number;
   missionsCount: number;
   agentsCount: number;
@@ -34,6 +35,7 @@ export interface ForgeNavSidebarProps {
 
 export default function ForgeNavSidebar({
   activeSection,
+  backlogCount,
   projectsCount,
   missionsCount,
   agentsCount,
@@ -49,8 +51,9 @@ export default function ForgeNavSidebar({
 }: ForgeNavSidebarProps) {
   const navItems: Array<{ id: ForgeNavSection; label: string; hintPl: string; count?: number; icon: typeof LayoutDashboard }> = [
     { id: "overview", label: "Przegląd", hintPl: "Wybór silnika, router, kolejka 24/7 i status", icon: LayoutDashboard },
+    { id: "backlog", label: "Lista zadań", hintPl: "Kategorie, darmowe 0 zł, Claude Code, Codex i Antigravity", count: backlogCount, icon: Activity },
     { id: "projects", label: "Projekty", hintPl: "Osobne projekty, auto-checklista i notatki Nadzorcy", count: projectsCount, icon: FolderGit2 },
-    { id: "missions", label: "Zadania i Słabe Punkty", hintPl: "Misje, błędy, łączenie faktów i pomysły", count: missionsCount, icon: Activity },
+    { id: "missions", label: "Misje i Słabe Punkty", hintPl: "Historia runów, błędy i pomysły", count: missionsCount, icon: Activity },
     { id: "fleet", label: "Flota agentów", hintPl: "Zewnętrzne CLI (Ultra, Codex, OpenCode)", count: agentsCount, icon: Bot },
     { id: "review", label: "Zmiany i Diff", hintPl: "Podgląd łatek, hot-swap i cofanie zmian", count: changedFilesCount, icon: FileCode2 },
     { id: "evidence", label: "Dowody i Testy", hintPl: "Logi, ślady wykonania i bramki PASS/FAIL", count: evidenceCount, icon: ShieldCheck },

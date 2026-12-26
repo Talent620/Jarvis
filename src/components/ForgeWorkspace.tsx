@@ -28,6 +28,7 @@ import { ForgeFleetView, ForgeMissionsView } from "./forge/ForgeMissionsFleetVie
 import ForgeProvidersView from "./forge/ForgeProvidersView";
 import ForgeLiveCommandDeck from "./forge/ForgeLiveCommandDeck";
 import ForgeProjectsView from "./forge/ForgeProjectsView";
+import ForgeTaskBoardView from "./forge/ForgeTaskBoardView";
 import ForgeTopFuelBar from "./forge/ForgeTopFuelBar";
 import ForgeQuotaDrawer from "./forge/ForgeQuotaDrawer";
 import ForgeStatusStrip from "./forge/ForgeStatusStrip";
@@ -1749,6 +1750,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
   const leftPane = (
     <ForgeNavSidebar
       activeSection={activeSection}
+      backlogCount={(nonstopStatus?.counts?.pending || 0) + (nonstopStatus?.counts?.running || 0)}
       projectsCount={projectsSnapshot?.projects.length || nonstopStatus?.projectsSummary?.totalProjects || 5}
       missionsCount={runs.length + daemonJobs.length}
       agentsCount={harnesses.filter((h) => h.status === "ready").length || ENGINE_CARDS.length}
@@ -1947,6 +1949,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
         />
         {viewPrefs.verbosity === "basic" ? (
           <ForgeSimpleCockpit
+            connected={connected}
             beacon={beacon}
             hud={quotaHud.hud}
             changes={changesSnapshot}
@@ -1970,6 +1973,7 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
             onPingAllFree={() => void handlePingAllFree()}
             onDeleteMemory={(id) => void handleDeleteMemoryEntry(id)}
             onRunPreflight={(g) => void quotaHud.runPreflight(g)}
+            onNotify={(msg) => setNotice(msg)}
           />
         ) : (
         <>
@@ -1986,6 +1990,14 @@ export default function ForgeWorkspace({ onClose, standalone = false }: { onClos
           onShowTests={() => { setActiveSection("evidence"); setDockTab("tests"); }}
           onRollback={() => requestRollback()}
         />
+        {activeSection === "backlog" && (
+          <ForgeTaskBoardView
+            connected={connected}
+            autoEnabled={nonstopStatus?.config?.enabled ?? false}
+            onToggleAuto={(en) => void handleToggleNonstopQueue(en)}
+            onNotify={(msg) => setNotice(msg)}
+          />
+        )}
         {activeSection === "projects" && (
           <ForgeProjectsView
             connected={connected}

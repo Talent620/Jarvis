@@ -38,6 +38,17 @@ import {
 import { createProjectsLedger } from "./projects-ledger.mjs";
 import { createWeakPointsEvolutionEngine } from "./weak-points-evolution.mjs";
 import { readResourceGuardSnapshot } from "./beacon.mjs";
+import {
+  TASK_CATEGORIES,
+  TASK_TIERS,
+  buildCompactAgentBrief,
+  classifyTaskTier,
+  cleanDisplayTitle,
+  getCategoryLabelPl,
+  isProtectedTargetFile,
+  normalizeTaskCategory,
+  writeQueueSnapshotFile,
+} from "./task-board.mjs";
 
 const STATE_REL_PATH = path.join(".jarvis-forge", "nonstop-queue.json");
 const CATALOG_SCHEMA_VERSION = "2.3.0";
@@ -987,8 +998,20 @@ export function createNonstopAutonomousQueue({
   const decorateTask = (task) => {
     if (!task) return null;
     const meta = computeTaskStatusMeta(task);
+    const boardCategory = normalizeTaskCategory(task.boardCategory || task.category, task.title, task.targetFiles);
+    const cls = classifyTaskTier(task, { repoRoot: root });
     return {
       ...task,
+      boardCategory,
+      categoryLabelPl: task.categoryLabelPl || getCategoryLabelPl(boardCategory),
+      displayTitle: cleanDisplayTitle(task.title, task.prompt),
+      tier: task.tier || cls.tier,
+      assignedAgent: task.assignedAgent || cls.assignedAgent,
+      safeForFreeAuto: typeof task.safeForFreeAuto === "boolean" ? task.safeForFreeAuto : cls.safeForFreeAuto,
+      tierReasonPl: cls.tierReasonPl,
+      claimedBy: task.claimedBy || null,
+      claimedAt: task.claimedAt || null,
+      completedBy: task.completedBy || null,
       statusBadgeTier: meta.statusBadgeTier,
       statusBadgeLabelPl: meta.statusBadgeLabelPl,
       notebook: buildDefaultTaskNotebook(task),
@@ -1156,7 +1179,17 @@ export function createNonstopAutonomousQueue({
     return getStatus();
   }
 
-  function enqueueCustomTask({ title, prompt, category = "custom", targetFiles = [], verifyTestFile = "", priorityFront = false, allowDuplicate = false }) {
+  function enqueueCustomTask({
+    title,
+    prompt,
+    category = "custom",
+    tier = "",
+    assignedAgent = "",
+    targetFiles = [],
+    verifyTestFile = "",
+    priorityFront = false,
+    allowDuplicate = false,
+  }) {
     const cleanTitle = String(title || "").trim();
     const cleanPrompt = String(prompt || "").trim();
     if (!cleanTitle || !cleanPrompt) {
@@ -1164,6 +1197,8 @@ export function createNonstopAutonomousQueue({
     }
     const cleanTargets = Array.isArray(targetFiles) ? targetFiles.map((f) => String(f || "").trim()).filter(Boolean).slice(0, 6) : [];
     const cleanCategory = String(category || "custom");
+    const boardCategory = normalizeTaskCategory(cleanCategory, cleanTitle, cleanTargets);
+    const hasProtected = cleanTargets.some((f) => isProtectedTargetFile(f));
     const dupCheck = (!allowDuplicate && projectsLedger && typeof projectsLedger.checkDuplicateWork === "function")
       ? projectsLedger.checkDuplicateWork({ title: cleanTitle, prompt: cleanPrompt, targetFiles: cleanTargets })
       : { isDuplicate: false, reasonPl: "" };
@@ -1176,6 +1211,7 @@ export function createNonstopAutonomousQueue({
         matched: dupCheck,
       };
     }
+    const explicitTier = tier === "free_auto" || tier === "cli_agent" || tier === "antigravity" ? tier : "";
     const id = `custom_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`;
     const minOrder = state.tasks.reduce((acc, t) => Math.min(acc, Number(t.order || 0)), 1);
     const maxOrder = state.tasks.reduce((acc, t) => Math.max(acc, Number(t.order || 0)), 0);
@@ -1184,7 +1220,11 @@ export function createNonstopAutonomousQueue({
       order: priorityFront ? minOrder - 1 : maxOrder + 1,
       epoch: state.epoch,
       category: cleanCategory,
-      categoryLabelPl: cleanCategory === "custom" ? "Własne zadanie użytkownika" : cleanCategory,
+      boardCategory,
+      categoryLabelPl: cleanCategory === "custom" ? "Własne zadanie użytkownika" : getCategoryLabelPl(boardCategory),
+      ...(explicitTier ? { tier: explicitTier } : {}),
+      ...(assignedAgent ? { assignedAgent: String(assignedAgent).trim() } : {}),
+      ...(hasProtected ? { safeForFreeAuto: false } : explicitTier === "free_auto" ? { safeForFreeAuto: true } : {}),
       title: cleanTitle.slice(0, 140),
       prompt: cleanPrompt.slice(0, 4000),
       targetFiles: cleanTargets,
@@ -1194,6 +1234,9 @@ export function createNonstopAutonomousQueue({
       attempts: 0,
       lastError: null,
       lastModel: null,
+      claimedBy: null,
+      claimedAt: null,
+      completedBy: null,
       changedFiles: [],
       updatedAt: new Date().toISOString(),
       finishedAt: null,
@@ -1206,7 +1249,161 @@ export function createNonstopAutonomousQueue({
     else state.tasks.push(task);
     state.lastSummary = `Dodano własne zadanie do kolejki 24/7: "${task.title}".`;
     persist();
+    try { writeQueueSnapshotFile(root, state.tasks, state.queueState); } catch { /* ignore */ }
     return { ok: true, task: decorateTask(task), duplicateWarning: dupCheck.isDuplicate ? dupCheck.reasonPl : null, status: getStatus() };
+  }
+
+  function isEligibleForFreeAuto(t) {
+    if (!t || t.claimedBy) return false;
+    if (t.tier === "cli_agent" || t.tier === "antigravity") return false;
+    if (t.safeForFreeAuto === false) return false;
+    const targets = Array.isArray(t.targetFiles) ? t.targetFiles : [];
+    if (targets.some((f) => isProtectedTargetFile(f))) return false;
+    return true;
+  }
+
+  function getBacklogSnapshot({ category = "", tier = "", status = "", search = "" } = {}) {
+    const byCategory = {};
+    for (const c of TASK_CATEGORIES) byCategory[c.id] = 0;
+    const byTier = { free_auto: 0, cli_agent: 0, antigravity: 0 };
+    const byStatus = { PENDING: 0, RUNNING: 0, WAITING_QUOTA: 0, READY_TO_APPLY: 0, COMPLETED: 0, SKIPPED_SAFE: 0 };
+    const decorated = state.tasks.map(decorateTask);
+
+    for (const t of decorated) {
+      const st = String(t.status || "PENDING");
+      byStatus[st] = (byStatus[st] || 0) + 1;
+      if (st === "PENDING" || st === "RUNNING" || st === "WAITING_QUOTA") {
+        byCategory.all += 1;
+        byCategory[t.boardCategory] = (byCategory[t.boardCategory] || 0) + 1;
+        byTier[t.tier] = (byTier[t.tier] || 0) + 1;
+      }
+    }
+
+    const catF = String(category || "").trim().toLowerCase();
+    const tierF = String(tier || "").trim().toLowerCase();
+    const stF = String(status || "").trim().toUpperCase();
+    const qF = String(search || "").trim().toLowerCase();
+
+    const filtered = decorated
+      .filter((t) => {
+        if (catF && catF !== "all" && t.boardCategory !== catF) return false;
+        if (tierF && tierF !== "all" && t.tier !== tierF) return false;
+        if (stF && stF !== "ALL") {
+          if (stF === "OPEN") {
+            if (t.status !== "PENDING" && t.status !== "RUNNING" && t.status !== "WAITING_QUOTA") return false;
+          } else if (String(t.status || "").toUpperCase() !== stF) {
+            return false;
+          }
+        }
+        if (qF) {
+          const hay = `${t.displayTitle} ${t.title} ${t.id} ${(t.targetFiles || []).join(" ")}`.toLowerCase();
+          if (!hay.includes(qF)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const ra = priorityRank(a);
+        const rb = priorityRank(b);
+        if (ra !== rb) return ra - rb;
+        return Number(a.order || 0) - Number(b.order || 0);
+      });
+
+    return {
+      ok: true,
+      canonicalRepoPath: root,
+      queueState: state.queueState,
+      autoEnabled: Boolean(state.config.enabled),
+      autoApplyVerified: Boolean(state.config.autoApplyVerified),
+      antigravityPromptPl: "Zajmij się kolejką w moim aktualnym Jarvisie",
+      categories: TASK_CATEGORIES,
+      tiers: TASK_TIERS,
+      counts: {
+        total: decorated.length,
+        open: byCategory.all,
+        byCategory,
+        byTier,
+        byStatus,
+      },
+      tasks: filtered.slice(0, 120),
+    };
+  }
+
+  function updateTaskMeta(taskId, patch = {}) {
+    const task = state.tasks.find((t) => t.id === String(taskId || "").trim());
+    if (!task) return { ok: false, error: "Nie znaleziono zadania." };
+    const now = new Date().toISOString();
+    if (patch.tier && (patch.tier === "free_auto" || patch.tier === "cli_agent" || patch.tier === "antigravity")) {
+      const hasProtected = (Array.isArray(task.targetFiles) ? task.targetFiles : []).some((f) => isProtectedTargetFile(f));
+      task.tier = patch.tier;
+      task.safeForFreeAuto = patch.tier === "free_auto" && !hasProtected;
+      if (!patch.assignedAgent) {
+        task.assignedAgent =
+          patch.tier === "free_auto" ? "forge_free" : patch.tier === "cli_agent" ? "claude_code" : "antigravity";
+      }
+    }
+    if (patch.assignedAgent !== undefined) task.assignedAgent = String(patch.assignedAgent || "").trim() || null;
+    if (patch.category !== undefined) {
+      const normCat = normalizeTaskCategory(patch.category, task.title, task.targetFiles);
+      task.boardCategory = normCat;
+      task.categoryLabelPl = getCategoryLabelPl(normCat);
+    }
+    if (patch.claimedBy !== undefined) {
+      task.claimedBy = patch.claimedBy ? String(patch.claimedBy).trim() : null;
+      task.claimedAt = task.claimedBy ? now : null;
+    }
+    if (patch.status && ["PENDING", "RUNNING", "COMPLETED", "SKIPPED_SAFE", "READY_TO_APPLY"].includes(patch.status)) {
+      task.status = patch.status;
+      if (patch.status === "COMPLETED") {
+        task.finishedAt = now;
+        task.completedBy = String(patch.completedBy || task.claimedBy || "owner");
+        task.claimedBy = null;
+        task.claimedAt = null;
+        if (patch.commitSha) task.lastCommitSha = String(patch.commitSha);
+      } else if (patch.status === "PENDING") {
+        task.attempts = 0;
+        task.lastError = null;
+        task.claimedBy = null;
+        task.claimedAt = null;
+      }
+    }
+    if (patch.summary) {
+      const nb = buildDefaultTaskNotebook(task);
+      nb.supervisorNotesPl = String(patch.summary).slice(0, 400);
+      nb.updatedAt = now;
+      task.notebook = nb;
+    }
+    if (patch.priorityFront === true) {
+      const minOrder = state.tasks.reduce((acc, t) => Math.min(acc, Number(t.order || 0)), 1);
+      task.order = minOrder - 1;
+      task.custom = true;
+    }
+    task.updatedAt = now;
+    persist();
+    try { writeQueueSnapshotFile(root, state.tasks, state.queueState); } catch { /* ignore */ }
+    return { ok: true, task: decorateTask(task) };
+  }
+
+  function getTaskBrief(taskId, agent = "") {
+    const task = state.tasks.find((t) => t.id === String(taskId || "").trim());
+    if (!task) return { ok: false, error: "Nie znaleziono zadania." };
+    return { ok: true, taskId: task.id, brief: buildCompactAgentBrief(decorateTask(task), { repoRoot: root, agent }) };
+  }
+
+  async function runSingleTaskNow(taskId) {
+    const task = state.tasks.find((t) => t.id === String(taskId || "").trim());
+    if (!task) return { ok: false, error: "Nie znaleziono zadania." };
+    if (!isEligibleForFreeAuto(task)) {
+      return { ok: false, error: "To zadanie nie jest bezpieczne dla darmowej autonomii 0 zł (zleć Claude Code, Codex lub Antigravity)." };
+    }
+    const minOrder = state.tasks.reduce((acc, t) => Math.min(acc, Number(t.order || 0)), 1);
+    task.status = "PENDING";
+    task.order = minOrder - 1;
+    task.custom = true;
+    task.claimedBy = null;
+    task.updatedAt = new Date().toISOString();
+    state.config.enabled = true;
+    persist();
+    return runTick({ force: true });
   }
 
   function resetTask(taskId) {
@@ -1256,17 +1453,17 @@ export function createNonstopAutonomousQueue({
   function priorityRank(t) {
     if (Number.isFinite(Number(t.priorityTier))) return Number(t.priorityTier);
     const cat = String(t.category || "").toLowerCase();
-    if (cat === "custom" || t.origin === "user") return 1;
+    if (t.custom || cat === "custom" || t.origin === "user") return 1;
     if (cat === "error_doctor_self_heal" || cat === "weak_point_fix" || t.origin === "weak_point_fix") return 2;
     if (Number.isFinite(Number(t.missionLevel)) && Number(t.missionLevel) > 0) return 3;
     return 4;
   }
 
   function pickNextTask() {
-    const waiting = state.tasks.find((t) => t.status === "WAITING_QUOTA");
+    const waiting = state.tasks.find((t) => t.status === "WAITING_QUOTA" && isEligibleForFreeAuto(t));
     if (waiting) return waiting;
     const pending = state.tasks
-      .filter((t) => t.status === "PENDING")
+      .filter((t) => t.status === "PENDING" && isEligibleForFreeAuto(t))
       .sort((a, b) => {
         const ra = priorityRank(a);
         const rb = priorityRank(b);
@@ -1552,7 +1749,7 @@ export function createNonstopAutonomousQueue({
         categoryLabelPl: task.categoryLabelPl || task.category,
         phase: "scouting",
         stepLabelPl: "Analiza celowości modułu („po co i z czym”) oraz testu bazowego…",
-        activeModel: "qwen/qwen4-35b-a3b",
+        activeModel: "gemini-2.5-flash / nemotron-3.5-lightning",
         lastToolAction: "analyzeModulePurposeAndFit",
         startedAt: new Date().toISOString(),
         elapsedSec: 0,
@@ -1615,7 +1812,7 @@ export function createNonstopAutonomousQueue({
           stepLabelPl: usePivotModel
             ? `Samonaprawa #${repairAttempt} (Cross-Model Pivot na mocniejszy model)…`
             : "Edycja kodu i uruchamianie testów w izolowanym Worktree…",
-          activeModel: usePivotModel ? "nvidia/nemotron-3-ultra-550b-a55b" : "qwen/qwen4-35b-a3b",
+          activeModel: usePivotModel ? "nvidia/nemotron-3-ultra-550b-a55b" : "gemini-2.5-flash / nemotron-3.5-lightning",
         });
 
         const stepAbort = new AbortController();
@@ -1984,6 +2181,10 @@ export function createNonstopAutonomousQueue({
     getStatus,
     updateConfig,
     enqueueCustomTask,
+    getBacklogSnapshot,
+    updateTaskMeta,
+    getTaskBrief,
+    runSingleTaskNow,
     updateTaskNotebook,
     resetTask,
     resetSkippedTasks,
